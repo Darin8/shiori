@@ -23,6 +23,8 @@ import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.IntentCompat
+import app.shiori.MainActivity
+import app.shiori.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -68,9 +70,19 @@ class CaptureService : Service() {
             NotificationChannel(CHANNEL, "Session", NotificationManager.IMPORTANCE_LOW)
         )
         val n = Notification.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_sports_esports)
             .setContentTitle("Shiori")
+            .setContentText("Session running")
             .setOngoing(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    this, 1,
+                    Intent(this, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_OPEN_PLAY, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             .addAction(
                 Notification.Action.Builder(
                     null, "Stop",
