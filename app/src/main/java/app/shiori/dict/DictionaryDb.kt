@@ -136,7 +136,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
     fun enabledDictionaries(): List<String> = dictionaryInfos().filter { it.enabled }.map { it.title }
 
     fun setEnabled(title: String, enabled: Boolean) {
-        db.execSQL("UPDATE dicts SET enabled = ? WHERE title = ?", arrayOf(if (enabled) 1 else 0, title))
+        db.execSQL("UPDATE dicts SET enabled = ? WHERE title = ?", arrayOf<Any>(if (enabled) 1 else 0, title))
     }
 
     /** Moves [title] one place up (delta -1) or down (+1) and renumbers positions 1..n. */
@@ -148,7 +148,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
         titles[i] = titles[j].also { titles[j] = titles[i] }
         db.beginTransaction()
         try {
-            titles.forEachIndexed { k, t -> db.execSQL("UPDATE dicts SET position = ? WHERE title = ?", arrayOf(k + 1, t)) }
+            titles.forEachIndexed { k, t -> db.execSQL("UPDATE dicts SET position = ? WHERE title = ?", arrayOf<Any>(k + 1, t)) }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()

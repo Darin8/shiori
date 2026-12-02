@@ -72,7 +72,7 @@ fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
                     .use { c -> c.moveToFirst(); c.getLong(0) }
                 sqlite.execSQL(
                     "INSERT INTO dicts(title, revision, kind, enabled, position) VALUES(?,?,?,?,?)",
-                    arrayOf(title, revision, kind, enabled, place),
+                    arrayOf<Any?>(title, revision, kind, enabled, place),
                 )
                 sqlite.setTransactionSuccessful()
             } finally {

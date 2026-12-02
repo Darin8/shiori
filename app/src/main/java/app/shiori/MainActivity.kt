@@ -63,6 +63,7 @@ import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
 import app.shiori.ui.Hairline
 import app.shiori.ui.SettingRow
+import app.shiori.ui.Sumi
 import app.shiori.ui.SumiButton
 import app.shiori.ui.SumiC
 import app.shiori.ui.SumiSegmented
@@ -117,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(app.shiori.ui.Sumi.INK))
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Sumi.INK))
         setContent { SumiTheme { ui?.let { SetupScreen(it) } } }
         val notificationsGranted =
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

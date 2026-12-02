@@ -107,13 +107,13 @@ class OverlayTapUi(
             main.post {
                 if (seq != tapSeq || frame == null) return@post
                 if (results.isEmpty()) { clearSelection(); return@post }
-                showEntry(line, hit, results, context = lines.subList(0, hit.lineIndex).map { it.text })
+                showEntry(line, hit, results, previous = lines.subList(0, hit.lineIndex).map { it.text })
             }
         }
     }
 
     /** Shows the popup at once with Add disabled; the AnkiDroid check fills in the state afterwards. */
-    private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, context: List<String>) {
+    private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, previous: List<String>) {
         lateinit var p: EntryPopup
         p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) })
         p.onClose = { clearSelection() }
@@ -126,20 +126,20 @@ class OverlayTapUi(
         overlay.highlight(hit, results[0].matched.length)
         overlay.showPopup(p.view, near(line, hit.charIndex, results[0].matched.length)) { clearSelection() }
         check(p, results[0])
-        translate(p, line, context)
+        translate(p, line, previous)
     }
 
     /**
      * Translates the tapped line (earlier lines on screen go along as context) and shows it under the entry.
      * Off unless an engine is set up; repeated taps on the same line hit the translation cache.
      */
-    private fun translate(p: EntryPopup, line: OcrLine, context: List<String>) {
+    private fun translate(p: EntryPopup, line: OcrLine, previous: List<String>) {
         val settings = app.translationSettings
         if (!settings.showInPopup || settings.engines().isEmpty()) return
         p.setTranslation(LineTranslation.Pending)
         scope.launch(Dispatchers.IO) {
             val shown = try {
-                LineTranslation.Done(app.translateLine(line.text, context).text)
+                LineTranslation.Done(app.translateLine(line.text, previous).text)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
