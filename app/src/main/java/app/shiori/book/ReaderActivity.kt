@@ -147,8 +147,8 @@ class ReaderActivity : Activity() {
     }
 
     override fun onPause() {
-        // A page about to be auto-bookmarked is saved now rather than lost.
-        if (::web.isInitialized) web.evaluateJavascript("Reader.flushAutoBookmark && Reader.flushAutoBookmark()", null)
+        // A page about to be auto-bookmarked is saved now (no JavaScript round trip: the activity may be gone by then).
+        pending.take()?.let { save(it) }
         super.onPause()
     }
 
@@ -223,6 +223,11 @@ class ReaderActivity : Activity() {
         put("settings", JsonObject(mapOf("vertical" to JsonPrimitive(true)) + readerSettings()))
     }.toString()
 
+    /** The place auto bookmark would save once the reader stops moving; saved when the reader leaves. */
+    private val pending = PendingPlace()
+
+    private fun save(p: ReadingPosition) = io.execute { app.library.savePosition(record.id, p) }
+
     @Suppress("unused") // Called from JavaScript on a WebView thread.
     private inner class Bridge {
         @JavascriptInterface fun ready() = js("Reader.init(${initConfig()})")
@@ -232,8 +237,12 @@ class ReaderActivity : Activity() {
 
         /** The bookmark (where the book reopens), set by the 栞 button or by auto bookmark. */
         @JavascriptInterface fun progress(chapter: Int, offset: Int, fraction: Double) {
-            io.execute { app.library.savePosition(record.id, ReadingPosition(chapter, offset, fraction.coerceIn(0.0, 1.0))) }
+            pending.clear()
+            save(ReadingPosition(chapter, offset, fraction.coerceIn(0.0, 1.0)))
         }
+
+        /** The place auto bookmark would save; a negative chapter means none (auto bookmark off, or just saved). */
+        @JavascriptInterface fun pending(chapter: Int, offset: Int, fraction: Double) = pending.set(chapter, offset, fraction)
 
         @JavascriptInterface fun saveSettings(json: String) {
             app.prefs.edit().putString(PREF_SETTINGS, json).apply()

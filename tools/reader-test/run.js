@@ -23,10 +23,13 @@ async function open(browser, size) {
   });
   await page.addInitScript(() => {
     window.calls = [];
+    window.pend = null;
     window.ShioriBridge = {
       ready: () => window.calls.push(['ready']),
       tap: (...a) => window.calls.push(['tap', ...a]),
-      progress: (...a) => window.calls.push(['progress', ...a]),
+      // Like the app: a save drops the pending place, pending(-1, ...) means none.
+      progress: (...a) => { window.pend = null; window.calls.push(['progress', ...a]); },
+      pending: (...a) => { window.pend = a[0] < 0 ? null : a; window.calls.push(['pending', ...a]); },
       saveSettings: (s) => window.calls.push(['settings', s]),
       close: () => window.calls.push(['close']),
     };
@@ -282,6 +285,30 @@ const counter = async (page) => {
     const flushed = await lastCall(page, 'progress');
     check(`${label}: pending auto bookmark is flushed on pause`, flushed[2] === (await offsetNow(page)) && flushed[2] !== prog[2]);
     await page.evaluate(() => window.Reader.next());
+    // The app is told the place the pending auto bookmark would save, so it can save it on leaving.
+    await page.waitForTimeout(300);
+    const pend = await page.evaluate(() => window.pend);
+    const hereP = await offsetNow(page);
+    const chP = await page.evaluate(() => window.Reader._state.chapter);
+    check(`${label}: app is told the pending place after a move`, pend && pend[0] === chP && pend[1] === hereP && pend[2] > 0 && pend[2] <= 1, JSON.stringify(pend));
+    await page.waitForTimeout(1300);
+    check(`${label}: pending place is cleared once the bookmark fires`, (await page.evaluate(() => window.pend)) === null && (await lastCall(page, 'progress'))[2] === hereP);
+    await page.evaluate(() => window.Reader.prev());
+    await page.waitForTimeout(300);
+    check(`${label}: a new move reports a pending place again`, (await page.evaluate(() => window.pend)) !== null);
+    await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('bookmark-btn').click(); window.Reader.toggleBars(); });
+    check(`${label}: the 栞 button leaves nothing pending`, (await page.evaluate(() => window.pend)) === null);
+    // A reader who leaves mid-scroll (before the page settles) has already been reported.
+    await page.evaluate(() => {
+      window.pend = null;
+      const v = document.getElementById('viewport');
+      v.dispatchEvent(new Event('touchstart')); // the reader's finger, so the scroll counts as theirs
+      if (window.Reader._state.settings.vertical) v.scrollBy({ left: -120, behavior: 'instant' }); else v.scrollBy({ top: 120, behavior: 'instant' });
+    });
+    await page.waitForTimeout(80);
+    check(`${label}: the pending place is reported while still scrolling`, (await page.evaluate(() => window.pend)) !== null);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.Reader.next());
 
     // Switch to horizontal keeps the place (within a line or two).
     const keepPos = await fvo(page);
@@ -338,10 +365,16 @@ const counter = async (page) => {
     check(`${label}: internal link opens its chapter`, (await page.evaluate(() => window.Reader._state.chapter)) === 1);
 
     // Auto bookmark off: paging never saves; the 栞 button does, at once.
+    await page.evaluate(() => window.Reader.next());
+    await page.waitForTimeout(250);
+    const pendBeforeOff = await page.evaluate(() => window.pend);
     await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('settings-btn').click(); document.querySelector('[data-act=auto-off]').click(); window.Reader.back(); window.Reader.toggleBars(); });
     const m0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
+    const pc0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'pending').length);
     await page.evaluate(() => window.Reader.next());
     await page.waitForTimeout(1300);
+    check(`${label}: auto bookmark off: switching it off cleared the pending place and moves report none`,
+      pendBeforeOff !== null && (await page.evaluate(() => window.pend)) === null && (await page.evaluate((n) => window.calls.filter((c) => c[0] === 'pending').length === n, pc0)));
     const m1 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
     await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('bookmark-btn').click(); });
     const m2 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);

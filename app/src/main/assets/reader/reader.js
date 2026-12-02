@@ -21,7 +21,7 @@
   'use strict';
 
   const bridge = window.ShioriBridge || {
-    ready() {}, tap() {}, progress() {}, saveSettings() {}, close() {}, bars() {},
+    ready() {}, tap() {}, progress() {}, pending() {}, saveSettings() {}, close() {}, bars() {},
   };
   const $ = (id) => document.getElementById(id);
   const viewport = $('viewport');
@@ -394,14 +394,26 @@
     return { pos, n };
   }
 
+  /** What a bookmark of the current page saves. */
+  function placeOf(cur) {
+    return { chapter: cur.pos.chapter, offset: cur.pos.offset, fraction: fractionOf(cur.n) };
+  }
+
+  /** Tells the app the place auto bookmark would save, or (null) that none is pending. The app saves it when the reader leaves. */
+  function reportPending(cur) {
+    if (!bridge.pending) return;
+    if (cur) { const at = placeOf(cur); bridge.pending(at.chapter, at.offset, at.fraction); } else bridge.pending(-1, 0, 0);
+  }
+
   /** Saves the current page as the bookmark, where the book reopens. */
   function bookmark(manual) {
     clearTimeout(autoTimer);
     autoTimer = 0;
     const cur = updateProgress();
     if (!cur) return;
-    state.bookmark = { chapter: cur.pos.chapter, offset: cur.pos.offset };
-    bridge.progress(cur.pos.chapter, cur.pos.offset, fractionOf(cur.n));
+    const at = placeOf(cur);
+    state.bookmark = { chapter: at.chapter, offset: at.offset };
+    bridge.progress(at.chapter, at.offset, at.fraction); // the app drops its pending place when it saves
     $('bookmark-btn').classList.add('set');
     if (manual) flash('Bookmarked');
   }
@@ -410,11 +422,12 @@
   let autoTimer = 0;
   function userMoved() {
     state.anchor = null;
-    updateProgress();
+    const cur = updateProgress();
     $('bookmark-btn').classList.remove('set');
     clearTimeout(autoTimer);
     autoTimer = 0;
     if (state.settings.autoBookmark) {
+      reportPending(cur);
       autoTimer = setTimeout(() => bookmark(false), Math.max(0, state.settings.autoBookmarkTime) * 1000);
     }
   }
@@ -445,7 +458,9 @@
         frameQueued = false;
         if (!state.chapters.length) return;
         const pos = firstVisibleOffset(true);
-        if (pos) updateProgress(pos);
+        const cur = pos && updateProgress(pos);
+        // The reader is scrolling: the app already knows where, in case they leave before the scroll settles.
+        if (cur && state.settings.autoBookmark && Date.now() - lastInput < 1500) reportPending(cur);
       });
     }
     clearTimeout(scrollTimer);
@@ -730,7 +745,7 @@
     dark: (s) => { s.theme = 'dark'; },
     light: (s) => { s.theme = 'light'; },
     'auto-on': (s) => { s.autoBookmark = true; },
-    'auto-off': (s) => { s.autoBookmark = false; clearTimeout(autoTimer); autoTimer = 0; },
+    'auto-off': (s) => { s.autoBookmark = false; clearTimeout(autoTimer); autoTimer = 0; reportPending(null); },
     'time-': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime - 1, 1, 30); },
     'time+': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime + 1, 1, 30); },
   };
