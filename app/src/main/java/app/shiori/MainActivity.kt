@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ import app.shiori.overlay.regionLabel
 import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
+import app.shiori.translate.bergamot.BergamotInstalls
 import app.shiori.ui.Hairline
 import app.shiori.ui.SettingRow
 import app.shiori.ui.Sumi
@@ -283,8 +285,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (editingTranslation) {
+            val states by app.offlineModels.states.collectAsState()
             TranslationDialog(
                 initial = s.translation,
+                models = { target -> offlineModelsUi(target, states) },
+                onDownload = app.offlineModels::download,
+                onCancel = app.offlineModels::cancel,
+                onDelete = app.offlineModels::delete,
                 translate = { line -> withContext(Dispatchers.IO) { app.translateText(line).text } },
                 onSave = { it.save(prefs) },
                 onDismiss = { editingTranslation = false },
@@ -330,10 +337,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             add {
-                SettingRow("Translate lines", summary = translationSummary(s.translation)) {
+                val states by app.offlineModels.states.collectAsState()
+                val onPhone = offlineModelsUi(s.translation.targetLanguage, states).let { m ->
+                    m.supported && m.needed.isNotEmpty() && m.needed.all { states[it] == BergamotInstalls.State.Installed }
+                }
+                val ready = onPhone || s.translation.serverConfigured
+                SettingRow("Translate lines", summary = translationSummary(s.translation, onPhone)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        SumiButton(if (s.translation.serverConfigured) "Edit" else "Set up") { editingTranslation = true }
-                        if (s.translation.serverConfigured) {
+                        SumiButton(if (ready) "Edit" else "Set up") { editingTranslation = true }
+                        if (ready) {
                             Spacer(Modifier.width(6.dp))
                             SumiSwitch(s.translation.showInPopup, { on -> s.translation.copy(showInPopup = on).save(prefs) })
                         }
@@ -440,6 +452,18 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
 
+    private fun offlineModelsUi(target: String, states: Map<String, BergamotInstalls.State>): OfflineModelsUi {
+        val models = app.offlineModels
+        val needed = models.directionsFor(target)
+        return OfflineModelsUi(
+            needed = needed,
+            otherInstalled = states.filter { (d, st) -> d !in needed && st != BergamotInstalls.State.NotInstalled }.keys.sorted(),
+            states = states,
+            sizes = states.keys.associateWith { models.size(it) },
+            supported = models.supported,
+        )
+    }
+
     companion object {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
         const val PREF_MODE = "main.mode"
@@ -449,8 +473,16 @@ class MainActivity : ComponentActivity() {
 /** Live reads only inside regions, so it cannot start without one. */
 internal fun needsRegionForLive(mode: OcrMode, regionCount: Int): Boolean = mode == OcrMode.LIVE && regionCount == 0
 
-internal fun translationSummary(t: TranslationSettings): String = when {
-    !t.serverConfigured -> "Off · needs a translation server"
-    !t.showInPopup -> "Off · ${t.serverModel}"
-    else -> "${t.serverModel} → ${t.targetLanguage}"
+/**
+ * The Translate lines row's summary. [onPhone] is whether the offline models for the target are downloaded; the
+ * server only shows when it is what will be used.
+ */
+internal fun translationSummary(t: TranslationSettings, onPhone: Boolean): String {
+    val into = languageName(t.targetLanguage)
+    return when {
+        !onPhone && !t.serverConfigured -> "Off · no model downloaded yet"
+        !t.showInPopup -> "Off"
+        onPhone -> "On this phone → $into"
+        else -> "${t.serverModel} → $into"
+    }
 }

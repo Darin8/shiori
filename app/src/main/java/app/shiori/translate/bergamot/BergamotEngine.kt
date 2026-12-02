@@ -21,8 +21,7 @@ class BergamotEngine(
     override val displayName = "Firefox Translations"
     override val kind = EngineKind.LOCAL_NMT
 
-    /** The native library is built for arm64-v8a only. */
-    override fun isAvailable() = Build.SUPPORTED_ABIS.contains("arm64-v8a")
+    override fun isAvailable() = runsNatively()
 
     override fun supports(pair: LanguagePair) = manager.isInstalled(pair.source, pair.target)
 
@@ -39,6 +38,13 @@ class BergamotEngine(
 
     companion object {
         const val ID = "bergamot"
+
+        /**
+         * The native library is arm64-v8a only, and must run natively. On x86 hosts (emulators, Chromebooks, PC
+         * players) ARM code runs through a binary translator; Google's x86_64 emulator image crashed (SIGSEGV, which
+         * takes the whole app down) on the first translation there, so those hosts don't get the on-phone engine.
+         */
+        fun runsNatively() = Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
 
         fun modelsRoot(context: Context) = File(context.noBackupFilesDir, "models")
 

@@ -34,6 +34,8 @@ class ShioriApp : Application() {
     @Volatile var translationSettings: TranslationSettings = TranslationSettings()
         private set
     val translation by lazy { TranslationService(translationSettings.engines(this)) }
+    /** Offline translation models: downloads, progress, deletes. */
+    val offlineModels by lazy { app.shiori.translate.bergamot.BergamotInstalls(this) }
 
     // Held as a field: SharedPreferences keeps listeners weakly.
     private val translationPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->

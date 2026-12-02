@@ -29,8 +29,8 @@
   - **Live**: reads your chosen regions every few seconds, so the words stay tappable as the dialogue moves on.
 - Per-game OCR regions you draw, move and resize.
 - Works with Yomitan dictionaries: term dictionaries such as Jitendex and JMdict, and frequency lists such as JPDB.
-- OCR runs on the device (Meiki OCR, with ML Kit as fallback). Nothing leaves your device unless you turn on line translation.
-- Optional translation: the popup shows a translation of the dialogue box you tapped in, from a translation server you run yourself.
+- OCR runs on the device (Meiki OCR, with ML Kit as fallback). Nothing leaves your device.
+- Optional translation on the phone: the popup shows a translation of the dialogue box you tapped in.
 
 ## Getting started
 
@@ -49,7 +49,11 @@
 
 ## Translating lines
 
-Translation is off by default. To turn it on, tap **Set up** next to **Translate lines** and enter any OpenAI-compatible server: llama.cpp's `llama-server`, LM Studio or Ollama on a PC on your network, or a hosted API. **Test** translates a sample sentence. Once it works, the popup shows a translation of the whole text block you tapped in (the dialogue box or speech bubble, grouped the way PlayTranslate does it) under the entry, and your last few translations go along as context. On-device models are planned.
+Tap **Set up** next to **Translate lines**, pick the language to translate into and tap **Download**. Translation runs on the phone with Firefox Translations models (Mozilla), downloaded from Mozilla's servers: about 55 MB for Japanese → English. Other languages go through English, so they need a second model of 35-50 MB. After that it works offline and nothing is sent anywhere.
+
+The popup then shows a translation of the whole text block you tapped in (the dialogue box or speech bubble, grouped the way PlayTranslate does it), or of the sentence you tapped in a book.
+
+The on-phone model needs an ARM device (most Android phones and handhelds). Under **Advanced** you can also add an OpenAI-compatible server, such as llama-server, LM Studio or Ollama on a PC, or a hosted API. It is optional and only used when the phone's model can't translate. On-device LLMs are planned.
 
 ## Building
 
