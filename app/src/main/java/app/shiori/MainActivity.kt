@@ -28,11 +28,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import app.shiori.anki.AnkiExporter
+import app.shiori.anki.AnkiTarget
+import app.shiori.anki.CardInput
+import app.shiori.dict.LookupResult
+import app.shiori.overlay.AddState
 import app.shiori.book.LibraryScreen
 import app.shiori.book.ReaderActivity
 import app.shiori.capture.CaptureService
@@ -72,6 +77,7 @@ data class SetupUi(
 /** The top-level destinations: [pref] is what `main.mode` remembers ("read" and "play" predate Settings). */
 enum class Dest(val pref: String, val label: String, @DrawableRes val icon: Int, @DrawableRes val filled: Int) {
     Library("read", "Library", R.drawable.ic_auto_stories, R.drawable.ic_auto_stories_filled),
+    Dictionary("dictionary", "Dictionary", R.drawable.ic_search, R.drawable.ic_search_filled),
     Play("play", "Play", R.drawable.ic_sports_esports, R.drawable.ic_sports_esports_filled),
     Settings("settings", "Settings", R.drawable.ic_settings, R.drawable.ic_settings_filled);
 
@@ -80,7 +86,7 @@ enum class Dest(val pref: String, val label: String, @DrawableRes val icon: Int,
     }
 }
 
-/** Single activity: Library, Play and Settings behind a navigation bar (narrow windows) or rail (wide ones). */
+/** Single activity: Library, Dictionary, Play and Settings behind a navigation bar (narrow windows) or rail (wide ones). */
 class MainActivity : ComponentActivity() {
     private val app get() = application as ShioriApp
     private val prefs: SharedPreferences get() = app.prefs
@@ -95,6 +101,8 @@ class MainActivity : ComponentActivity() {
     /** Number of imported dictionaries, for the Settings summary. */
     private var dictCount by mutableIntStateOf(0)
     private var dest by mutableStateOf(Dest.Library)
+    /** Set when the Dictionary tab is opened from the navigation: its search field takes focus once. */
+    private var dictFocus by mutableStateOf(false)
     /** Bumped on resume so the shelf picks up reading progress. */
     private var shelfReload by mutableIntStateOf(0)
 
@@ -144,6 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDictionaries()
+        app.glossIndexer.start()
         refreshSavedFrames()
         dictReload++
         shelfReload++
@@ -263,6 +272,24 @@ class MainActivity : ComponentActivity() {
             setSaveFrames = { on -> prefs.edit().putBoolean(HotkeyService.PREF_SAVE_FRAMES, on).apply() },
             versionName = versionName,
         )
+        val dictionary = remember {
+            DictionaryHost(
+                search = { q, english, cancelled -> app.dictSearch.search(q, english, cancelled = cancelled) },
+                describe = { app.dictSearch.describe(it) },
+                entryResults = { e, r -> app.dictSearch.entryResults(e, r) },
+                enabledCount = { app.dictionaryDb.enabledDictionaries().size },
+                indexPercent = app.glossIndexer.percent,
+                startIndex = { app.glossIndexer.start() },
+                loadHistory = { prefs.getString(PREF_DICT_HISTORY, null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList() },
+                saveHistory = { prefs.edit().putString(PREF_DICT_HISTORY, it.joinToString("\n")).apply() },
+                ankiState = ::ankiState,
+                ankiAdd = ::ankiAdd,
+                onAddDictionary = {
+                    settingsPage = SettingsPage.Dictionaries
+                    select(Dest.Settings)
+                },
+            )
+        }
         CompositionLocalProvider(LocalContentInsets provides insets) {
             NavigationSuiteScaffold(
                 navigationSuiteItems = {
@@ -270,7 +297,10 @@ class MainActivity : ComponentActivity() {
                         val selected = d == dest
                         item(
                             selected = selected,
-                            onClick = { select(d) },
+                            onClick = {
+                                if (d == Dest.Dictionary && dest != d) dictFocus = true
+                                select(d)
+                            },
                             icon = { Icon(painterResource(if (selected) d.filled else d.icon), contentDescription = null) },
                             label = { Text(d.label) },
                             modifier = Modifier.focusRing(navShape),
@@ -283,6 +313,7 @@ class MainActivity : ComponentActivity() {
                     Dest.Library -> LibraryScreen(library = { app.library }, reloadKey = shelfReload) {
                         ReaderActivity.open(this@MainActivity, it.id)
                     }
+                    Dest.Dictionary -> DictionaryScreen(dictionary, dictFocus) { dictFocus = false }
                     Dest.Play -> PlayScreen(s, play)
                     Dest.Settings -> SettingsScreen(s, dictCount, host, settingsPage) { settingsPage = it }
                 }
@@ -297,6 +328,18 @@ class MainActivity : ComponentActivity() {
             HotkeyButtonAction.CANCEL_RECORDING -> HotkeyService.recording = false
         }
         refresh()
+    }
+
+    /** Add-button state for a dictionary entry (blocking; off the main thread): AnkiDroid's target and a duplicate check. */
+    private fun ankiState(r: LookupResult): Pair<AddState, String?> = when (val t = app.exporter.target()) {
+        is AnkiTarget.Unavailable -> AddState.UNAVAILABLE to t.label
+        is AnkiTarget.Ok -> (if (app.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
+    }
+
+    /** Adds a dictionary entry to Anki without sentence or picture (blocking; off the main thread). */
+    private fun ankiAdd(r: LookupResult): Boolean = when (val t = app.exporter.target()) {
+        is AnkiTarget.Unavailable -> false
+        is AnkiTarget.Ok -> app.exporter.add(t, CardInput(r, "", 0, ""), null) != null
     }
 
     /** Install AnkiDroid, or ask for access to it. */
@@ -314,6 +357,8 @@ class MainActivity : ComponentActivity() {
         /** Set by the session notification: open on Play. */
         const val EXTRA_OPEN_PLAY = "open_play"
         const val PREF_MODE = "main.mode"
+        /** Recent dictionary searches, newest first, one per line. */
+        const val PREF_DICT_HISTORY = "dict.history"
     }
 }
 

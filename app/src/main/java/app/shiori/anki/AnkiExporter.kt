@@ -44,8 +44,18 @@ class AnkiExporter(private val context: Context) {
         false
     }
 
-    /** Returns the new note id, or null on failure. */
-    fun add(t: AnkiTarget.Ok, input: CardInput, frame: Bitmap): Long? {
+    /** Returns the new note id, or null on failure. Without a [frame] (a word added from the dictionary) there is no picture. */
+    fun add(t: AnkiTarget.Ok, input: CardInput, frame: Bitmap?): Long? {
+        if (frame == null) {
+            return try {
+                val fields = buildFields(input, t.fieldNames)
+                val values = t.fieldNames.map { fields[it] ?: "" }.toTypedArray()
+                AddContentApi(context).addNote(t.modelId, t.deckId, values, setOf("yomitan", "retromine"))
+            } catch (e: Exception) {
+                Log.e(tag, "AnkiDroid add failed", e)
+                null
+            }
+        }
         val ankiPackage = packageName() ?: return null
         val dir = File(context.cacheDir, "share").apply { mkdirs() }
         val file = File(dir, "shiori_${System.currentTimeMillis()}.webp")

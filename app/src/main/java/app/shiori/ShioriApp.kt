@@ -7,6 +7,8 @@ import app.shiori.anki.AnkiExporter
 import app.shiori.book.Library
 import app.shiori.capture.CapturedFrame
 import app.shiori.dict.Deinflector
+import app.shiori.dict.DictSearch
+import app.shiori.dict.GlossIndexer
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.Lookup
 import app.shiori.hotkey.HotkeyService
@@ -26,6 +28,9 @@ class ShioriApp : Application() {
         Deinflector(assets.open("japanese-transforms.json").bufferedReader().use { it.readText() })
     }
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
+    val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
+    /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
+    val glossIndexer by lazy { GlossIndexer(dictionaryDb) }
     val ocr by lazy { defaultOcrEngine(this) }
     val exporter by lazy { AnkiExporter(this) }
     val library by lazy { Library(java.io.File(filesDir, "books")) }

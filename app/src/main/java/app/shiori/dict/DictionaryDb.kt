@@ -25,7 +25,7 @@ data class DictInfo(val title: String, val revision: String?, val enabled: Boole
 
 /** Yomitan dictionaries in SQLite. name = null gives an in-memory database. */
 class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
-    private val helper = object : SQLiteOpenHelper(context, name, null, 3) {
+    private val helper = object : SQLiteOpenHelper(context, name, null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE terms(expression TEXT NOT NULL, reading TEXT NOT NULL, rules TEXT NOT NULL, " +
@@ -44,10 +44,12 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
                     "enabled INTEGER NOT NULL DEFAULT 1, position INTEGER)"
             )
             db.execSQL("CREATE TABLE tags(dictionary TEXT NOT NULL, name TEXT NOT NULL, ord INTEGER NOT NULL)")
+            createGlossIndex(db)
         }
 
-        // Version 2 added definition tags (older databases must be imported again). Version 3 adds the dictionary
-        // manager's columns in place: never drop tables for it, the imported rows are expensive to rebuild.
+        // Version 2 added definition tags (older databases must be imported again). Versions 3 and 4 add columns and
+        // tables in place: never drop tables for them, the imported rows are expensive to rebuild. Version 4 only
+        // creates the empty English full-text table; [GlossIndexer] fills it in the background.
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) {
                 for (table in listOf("terms", "meta", "dicts", "tags")) db.execSQL("DROP TABLE IF EXISTS $table")
@@ -61,10 +63,21 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
                 val n = db.rawQuery("SELECT COUNT(*) FROM dicts", null).use { c -> c.moveToFirst(); c.getLong(0) }
                 android.util.Log.i("Shiori", "dict db migrated v$oldVersion to v$newVersion, kept $n dictionaries")
             }
+            if (oldVersion < 4) {
+                createGlossIndex(db)
+                // Everything imported so far still has to be indexed; later imports index themselves.
+                val last = db.rawQuery("SELECT COALESCE(MAX(rowid), 0) FROM terms", null).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (last > 0) db.execSQL("INSERT INTO gloss_backfill(id, next_rowid, last_rowid) VALUES(1, 0, ?)", arrayOf<Any>(last))
+            }
         }
     }
 
     internal val db: SQLiteDatabase get() = helper.writableDatabase
+
+    private fun createGlossIndex(db: SQLiteDatabase) {
+        db.execSQL("CREATE VIRTUAL TABLE gloss_fts USING fts4(gloss, tokenize=porter)")
+        db.execSQL("CREATE TABLE gloss_backfill(id INTEGER PRIMARY KEY CHECK(id = 1), next_rowid INTEGER NOT NULL, last_rowid INTEGER NOT NULL)")
+    }
 
     private fun tagOrders(): Map<Pair<String, String>, Int> {
         val out = HashMap<Pair<String, String>, Int>()
@@ -159,6 +172,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
     fun delete(title: String) {
         db.beginTransaction()
         try {
+            deleteGlossIndexRows(db, title)
             for (table in listOf("terms", "meta", "tags")) db.execSQL("DELETE FROM $table WHERE dictionary = ?", arrayOf(title))
             db.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
             db.setTransactionSuccessful()
@@ -178,3 +192,9 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
         const val MAX_PARAMS = 500
     }
 }
+
+/** Removes the full-text rows of a dictionary's terms (call before deleting the terms). */
+internal fun deleteGlossIndexRows(db: SQLiteDatabase, dictionary: String) {
+    db.execSQL("DELETE FROM gloss_fts WHERE docid IN (SELECT rowid FROM terms WHERE dictionary = ?)", arrayOf(dictionary))
+}
+

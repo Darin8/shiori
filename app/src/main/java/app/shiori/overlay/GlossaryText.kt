@@ -131,3 +131,57 @@ fun glossarySenses(glossaryJson: String): GlossaryView {
     if (plain) return GlossaryView(emptyList(), implicit.glosses.map { GlossSense(emptyList(), listOf(it)) })
     return GlossaryView(pos.toList(), senses.map { GlossSense(it.tags, it.glosses) })
 }
+
+/**
+ * The definition lines of a glossary and nothing else (no "see:" / "antonym:" cross-references, no tables of forms),
+ * for the English full-text index: the `glossary` lists of structured content, plain strings, or for structured
+ * content without such lists its plain lines minus cross-references.
+ */
+fun glossaryDefinitionLines(root: JsonElement): List<String> {
+    val out = ArrayList<String>()
+    var found = false
+    fun lists(node: JsonElement) {
+        when (node) {
+            is JsonArray -> node.forEach { lists(it) }
+            is JsonObject -> {
+                val kind = ((node["data"] as? JsonObject)?.get("content") as? JsonPrimitive)?.contentOrNull
+                val content = node["content"]
+                if (kind == "glossary") {
+                    found = true
+                    val items = if (content is JsonArray) content.toList() else listOfNotNull(content)
+                    for (li in items) flatText(li).takeIf { it.isNotEmpty() }?.let { out += it }
+                } else if (kind !in SKIPPED_CONTENT && kind != "references" && kind != "antonyms") {
+                    content?.let { lists(it) }
+                }
+            }
+            else -> Unit
+        }
+    }
+    val items = if (root is JsonArray) root.toList() else listOf(root)
+    for (item in items) {
+        when {
+            item is JsonPrimitive -> item.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }?.let { out += it }
+            item is JsonObject && (item["type"] as? JsonPrimitive)?.contentOrNull == "structured-content" -> {
+                val before = out.size
+                found = false
+                item["content"]?.let { lists(it) }
+                if (!found && out.size == before) {
+                    val sb = StringBuilder()
+                    item["content"]?.let { walk(it, sb) }
+                    sb.lines().map { it.replace(Regex("[ \t]+"), " ").trim() }
+                        .filter { it.isNotEmpty() && !CROSS_REF.containsMatchIn(it) }.forEach { out += it }
+                }
+            }
+            else -> Unit
+        }
+    }
+    return out
+}
+
+fun glossaryDefinitionLines(glossaryJson: String): List<String> = try {
+    glossaryDefinitionLines(Json.parseToJsonElement(glossaryJson))
+} catch (e: Exception) {
+    emptyList()
+}
+
+private val CROSS_REF = Regex("""^(see|see also|antonym|cf\.?|synonym)\b[: ]""", RegexOption.IGNORE_CASE)

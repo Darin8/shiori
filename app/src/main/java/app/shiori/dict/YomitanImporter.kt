@@ -49,6 +49,7 @@ fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
                 sqlite.rawQuery("SELECT enabled, position FROM dicts WHERE title = ?", arrayOf(title)).use { c ->
                     if (c.moveToFirst()) { enabled = c.getInt(0); position = if (c.isNull(1)) null else c.getLong(1) }
                 }
+                deleteGlossIndexRows(sqlite, title)
                 sqlite.execSQL("DELETE FROM terms WHERE dictionary = ?", arrayOf(title))
                 sqlite.execSQL("DELETE FROM meta WHERE dictionary = ?", arrayOf(title))
                 sqlite.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
@@ -92,6 +93,7 @@ private fun insertTerms(sqlite: SQLiteDatabase, rows: Sequence<JsonElement>, dic
     val st = sqlite.compileStatement(
         "INSERT INTO terms(expression, reading, rules, score, glossary, sequence, dictionary, def_tags) VALUES(?,?,?,?,?,?,?,?)"
     )
+    val index = GlossIndexWriter(sqlite)
     try {
         for (row in rows) {
             val r = row as? JsonArray ?: continue
@@ -107,10 +109,12 @@ private fun insertTerms(sqlite: SQLiteDatabase, rows: Sequence<JsonElement>, dic
             st.bindLong(6, (r.getOrNull(6)?.num() ?: 0).toLong())
             st.bindString(7, dictionary)
             st.bindString(8, r[2].str() ?: "")
-            st.executeInsert()
+            val rowId = st.executeInsert()
+            index.add(rowId, r[2].str() ?: "", r[5])
         }
     } finally {
         st.close()
+        index.close()
     }
 }
 
