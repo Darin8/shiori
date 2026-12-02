@@ -12,6 +12,8 @@
 | balanced-match 3.0.1 | Bundled in `ttu-css.js` (dependency of the ttsu CSS parser) | MIT |
 | PlayTranslate (github.com/dominostars/playtranslate, commit 8129740) | `ocr/core/FlowGraphStrategy.kt` and `CharClassCoverage.kt` ported to `layout/` with their tests; `translationlog/ContextRing.kt` and the reading-order join adapted in `translate/ContextRing.kt` and `layout/TextBlocks.kt` | GPL-3.0 |
 | PlayTranslate :bergamot module and slimt fork (github.com/dominostars/slimt, branch playtranslate-android) | `bergamot/` (JNI + CMake, package `com.playtranslate.bergamot` kept for the JNI names); `translation/bergamot/BergamotTranslator.kt` copied and `BergamotModelManager.kt` adapted into `translate/bergamot/` | GPL-3.0 (PlayTranslate); slimt GPL-2.0-or-later, with parts under Apache-2.0 and MPL-2.0 (see its COPYRIGHT) |
+| Firefox Translations models (Mozilla, base-memory: ja-en, en-ja/zh/ko/es/fr/de) | Not bundled: downloaded on the phone from Mozilla's public bucket. `assets/translate/bergamot-catalog.json` (from `scripts/gen-bergamot-catalog.mjs`) lists URLs, sizes and SHA-256 | MPL-2.0 |
+| PlayTranslate downloader (`OnDeviceLlmDownloader.runMultiFile`, `LanguagePackStore.safeSwap`) | Adapted in `translate/bergamot/BergamotDownloader.kt` | GPL-3.0 |
 
 Model files and SHA-256:
 

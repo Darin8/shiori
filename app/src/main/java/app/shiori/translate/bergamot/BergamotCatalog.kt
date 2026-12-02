@@ -30,7 +30,8 @@ data class BergamotCatalog(val directions: Map<String, Direction>) {
         val aggregateSha256: String
             get() {
                 val md = MessageDigest.getInstance("SHA-256")
-                files.sortedBy { it.name }.forEach { md.update("${it.name} ${it.sha256.lowercase()}\n".toByteArray()) }
+                // Same format as PlayTranslate's MultiFileSha: sorted by name, "name:sha256\n", UTF-8.
+                files.sortedBy { it.name }.forEach { md.update("${it.name}:${it.sha256.lowercase()}\n".toByteArray(Charsets.UTF_8)) }
                 return md.digest().joinToString("") { "%02x".format(it) }
             }
     }
