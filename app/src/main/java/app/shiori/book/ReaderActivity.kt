@@ -344,7 +344,10 @@ class ReaderActivity : Activity() {
                     BOOK_ORIGIN -> {
                         val path = url.path.orEmpty().trimStart('/')
                         val entry = zip.getEntry(path) ?: return notFound()
-                        WebResourceResponse(mimeOf(path), if (isText(path)) "utf-8" else null, zip.getInputStream(entry))
+                        WebResourceResponse(
+                            mimeOf(path), if (isText(path)) "utf-8" else null, 200, "OK",
+                            bookHeaders(), zip.getInputStream(entry),
+                        )
                     }
                     else -> notFound()
                 }
@@ -362,6 +365,9 @@ class ReaderActivity : Activity() {
         const val PREF_SETTINGS = "reader.settings"
         private const val ASSETS_ORIGIN = "https://appassets.shiori"
         private const val BOOK_ORIGIN = "https://book.shiori"
+
+        /** The reader page and the book are different origins, so its fetch() calls need CORS. */
+        internal fun bookHeaders(): Map<String, String> = mapOf("Access-Control-Allow-Origin" to ASSETS_ORIGIN)
 
         fun open(context: Context, id: String) =
             context.startActivity(Intent(context, ReaderActivity::class.java).putExtra(EXTRA_BOOK_ID, id))
