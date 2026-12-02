@@ -15,16 +15,16 @@ import app.shiori.translate.TranslationPrompt
  * The markers use full-width `｜` (U+FF5C) and `▁` (U+2581), not ASCII; they must match the tokenizer's special
  * tokens byte for byte. Generation stops at `<｜hy_place▁holder▁no▁2｜>`, which MNN reads from `llm_config.json`.
  *
- * Games get no context or glossary: the model was trained on this fixed prompt, and PlayTranslate keeps context off
- * its on-device tiers (it also makes every call re-read the instruction). The reader does send context, the text
- * before the sentence, because a novel's sentence often leans on earlier ones (いつもどおり = "as usual" for what?);
- * for that the model card has a "background information" prompt, used whenever the request has a context. It costs
- * a longer prefill per sentence, which [MnnTranslator] logs.
+ * Neither games nor the reader send context or a glossary: the model was trained on this fixed prompt, and context
+ * makes every call re-read the instruction. The model card's "background information" prompt ([split] with a context,
+ * [contextSystemBlock]) is kept for HyMtPromptBench; it was measured not to help this model (the subject of a
+ * sentence stayed wrong, the model sometimes translated the background instead, and calls took ~5x longer), so
+ * [HyMt2Engine] does not use it.
  */
 object HyMtChatTemplate {
-    private const val BOS = "<｜hy_begin▁of▁sentence｜>"
-    private const val USER = "<｜hy_User｜>"
-    private const val ASSISTANT = "<｜hy_Assistant｜>"
+    internal const val BOS = "<｜hy_begin▁of▁sentence｜>"
+    internal const val USER = "<｜hy_User｜>"
+    internal const val ASSISTANT = "<｜hy_Assistant｜>"
     const val EOS = "<｜hy_place▁holder▁no▁2｜>"
 
     fun systemBlock(target: String): String =

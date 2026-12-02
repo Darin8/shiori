@@ -50,4 +50,13 @@ class ReaderContextTest {
         val ctx = ReaderContext.forSelection("あ".repeat(500))
         assertEquals("あ".repeat(200), ctx)
     }
+
+    @Test fun `a pause inside a sentence is not a boundary for the context`() {
+        assertEquals("次の文です", ReaderContext.forSelection("あ".repeat(300) + "それは……たしかに。次の文です"))
+    }
+
+    @Test fun `a pause before a line break or a space is a boundary for the context`() {
+        assertEquals("次の文", ReaderContext.forSelection("う".repeat(300) + "そうか……\n次の文"))
+        assertEquals("次の文", ReaderContext.forSelection("う".repeat(300) + "そうか……　次の文"))
+    }
 }
