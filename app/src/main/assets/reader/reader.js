@@ -11,7 +11,8 @@
  *
  * Book styling follows ッツ Ebook Reader: the book's stylesheets are combined and run through ttsu's formatter
  * (ttu-css.js). Bookmarks follow ttsu too: the bookmark is where the book reopens; the 栞 button sets it, and auto
- * bookmark sets it once a page has been left alone for a few seconds.
+ * bookmark sets it once the reader has stopped (no scrolling for a moment, no finger down) and left the page alone for
+ * a few seconds. A ribbon in the page margin marks the bookmarked character.
  *
  * A position is (chapter, offset): the chapter is the spine index, the offset counts characters in that chapter's
  * text with ruby readings (<rt>, <rp>) left out, measured inside its .ttu-chapter element, so it survives font, size
@@ -420,29 +421,36 @@
 
   /** Saves the current page as the bookmark, where the book reopens. */
   function bookmark(manual) {
-    clearTimeout(autoTimer);
-    autoTimer = 0;
+    stopAuto();
     const cur = updateProgress();
     if (!cur) return;
     const at = placeOf(cur);
     state.bookmark = { chapter: at.chapter, offset: at.offset };
     bridge.progress(at.chapter, at.offset, at.fraction); // the app drops its pending place when it saves
     setBookmarked(true);
+    queueMarker();
     if (manual) flash('Bookmarked');
   }
 
-  /** A page change the reader caused. With auto bookmark on, the page becomes the bookmark once left alone. */
+  /*
+   * Auto bookmark fires only once the reader has stopped: scrolling (a drag, a fling, the wheel) cancels a running timer at
+   * once, and the timer starts (and the app is told the pending place) only when no scroll event has come for SETTLE_MS
+   * and no finger or mouse button is down. Page turns by tap, key or button jump and count as stopped right away.
+   */
+  const SETTLE_MS = 250;
   let autoTimer = 0;
+  const stopAuto = () => { clearTimeout(autoTimer); autoTimer = 0; };
+
+  /** A page change the reader caused. With auto bookmark on, the page becomes the bookmark once left alone. */
   function userMoved() {
     state.anchor = null;
     const cur = updateProgress();
     setBookmarked(false);
-    clearTimeout(autoTimer);
-    autoTimer = 0;
-    if (state.settings.autoBookmark) {
-      reportPending(cur);
-      autoTimer = setTimeout(() => bookmark(false), Math.max(0, state.settings.autoBookmarkTime) * 1000);
-    }
+    stopAuto();
+    if (!state.settings.autoBookmark) return;
+    if (held()) { userScrolling = true; return; } // a finger is down: wait for the release, then for the page to settle
+    reportPending(cur);
+    autoTimer = setTimeout(() => bookmark(false), Math.max(0, state.settings.autoBookmarkTime) * 1000);
   }
 
   /** The app is going to the background: don't lose a page that was about to be auto-bookmarked. */
@@ -451,18 +459,41 @@
   }
 
   // Scrolls by swipe or wheel are the reader's; scrolls the page makes itself (restoring, relayout) are not.
-  let lastInput = 0;
+  let lastInput = 0, userScrolling = false;
   for (const ev of ['touchstart', 'touchmove', 'wheel', 'pointerdown']) {
     viewport.addEventListener(ev, () => { lastInput = Date.now(); state.anchor = null; }, { passive: true });
   }
+  // A finger (touch) or a mouse/pen button is down: nothing is bookmarked until it is released.
+  let touchDown = false, pointerHeld = false;
+  const held = () => touchDown || pointerHeld;
+  const released = () => { if (!held() && userScrolling) scheduleSettle(); };
+  viewport.addEventListener('touchstart', () => { touchDown = true; }, { passive: true });
+  viewport.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'touch') pointerHeld = true; }, { passive: true });
+  for (const ev of ['touchend', 'touchcancel']) window.addEventListener(ev, () => { touchDown = false; released(); }, { passive: true, capture: true });
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, (e) => { if (e.pointerType !== 'touch') { pointerHeld = false; released(); } }, { passive: true, capture: true });
+  window.addEventListener('blur', () => { touchDown = false; pointerHeld = false; });
   // Images that finish loading after the first layout move the text; until the reader moves, hold the restored place.
   let anchorTimer = 0;
   content.addEventListener('load', () => {
+    queueMarker();
     if (!state.anchor) return;
     clearTimeout(anchorTimer);
     anchorTimer = setTimeout(() => { if (state.anchor) scrollToOffset(state.anchor.chapter, state.anchor.offset); }, 100);
   }, true);
+
   let scrollTimer = 0, frameQueued = false;
+  /** The scroll has been quiet for SETTLE_MS: a reader's move starts auto bookmark, anything else only updates the readout. */
+  function settled() {
+    scrollTimer = 0;
+    if (held()) return; // released() comes back here
+    const mine = userScrolling;
+    userScrolling = false;
+    if (mine) userMoved(); else updateProgress();
+  }
+  function scheduleSettle() {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(settled, SETTLE_MS);
+  }
   viewport.addEventListener('scroll', () => {
     // The counter and chapter readout follow the scroll live: at most one update per frame.
     if (!frameQueued) {
@@ -471,14 +502,67 @@
         frameQueued = false;
         if (!state.chapters.length) return;
         const pos = firstVisibleOffset(true);
-        const cur = pos && updateProgress(pos);
-        // The reader is scrolling: the app already knows where, in case they leave before the scroll settles.
-        if (cur && state.settings.autoBookmark && Date.now() - lastInput < 1500) reportPending(cur);
+        if (pos) updateProgress(pos);
       });
     }
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(() => { if (Date.now() - lastInput < 1500) userMoved(); else updateProgress(); }, 150);
+    if (Date.now() - lastInput < 1500) userScrolling = true;
+    if (userScrolling) stopAuto(); // the reader is moving: whatever page was about to be bookmarked no longer is
+    scheduleSettle();
   }, { passive: true });
+
+  // ── the bookmark marker ───────────────────────────────────────────────────
+
+  const marker = $('bookmark-marker');
+  let markerQueued = false;
+  /** Re-places the marker at the next frame (one Range rect): after the bookmark moves or anything reflows the text. */
+  function queueMarker() {
+    if (markerQueued) return;
+    markerQueued = true;
+    requestAnimationFrame(() => { markerQueued = false; placeMarker(); });
+  }
+
+  /** Client rect of the first drawn character at or after [offset] in chapter [i] (skips collapsed whitespace), or null. */
+  function bookmarkRect(i, offset) {
+    const c = state.chapters[i];
+    if (!c) return null;
+    let left = 200; // characters to try
+    for (const n of c.nodes) {
+      const o = c.offs.get(n);
+      if (offset >= o + n.data.length) continue;
+      for (let k = Math.max(0, offset - o); k < n.data.length && left-- > 0; k++) {
+        const r = charRect(n, k);
+        if (r && (r.width || r.height)) return r;
+      }
+      if (left <= 0) break;
+    }
+    return null;
+  }
+
+  /**
+   * The ribbon sits in the margin before the bookmarked character: above its column (vertical) or left of its line
+   * (horizontal), inside the scrolling viewport so it moves with the text. It shrinks with the margin instead of
+   * touching the glyphs.
+   */
+  function placeMarker() {
+    const b = state.bookmark;
+    const r = b && state.chapters.length ? bookmarkRect(b.chapter, b.offset) : null;
+    if (!r) { marker.classList.add('hidden'); return; }
+    const cs = getComputedStyle(content), box = content.getBoundingClientRect(), vp = viewport.getBoundingClientRect();
+    const v = vertical();
+    const pad = parseFloat(v ? cs.paddingTop : cs.paddingLeft) || 0;
+    const gap = pad >= 24 ? 4 : 2;
+    const size = Math.min(20, pad - gap);
+    if (size < 6) { marker.classList.add('hidden'); return; }
+    // Viewport coordinates of the ribbon's top-left corner, then scroll-content coordinates (scrollLeft is negative when vertical).
+    const x = v ? (r.left + r.right) / 2 - size / 2 : box.left + pad - gap - size;
+    const y = v ? box.top + pad - gap - size : (r.top + r.bottom) / 2 - size / 2;
+    marker.style.width = marker.style.height = size + 'px';
+    marker.style.left = Math.round(x - vp.left + viewport.scrollLeft) + 'px';
+    marker.style.top = Math.round(y - vp.top + viewport.scrollTop) + 'px';
+    marker.classList.remove('hidden');
+  }
+  window.addEventListener('resize', queueMarker);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', queueMarker);
 
   // ── taps, lookup and highlight ────────────────────────────────────────────
 
@@ -916,7 +1000,7 @@
     dark: (s) => { s.theme = 'dark'; },
     light: (s) => { s.theme = 'light'; },
     'auto-on': (s) => { s.autoBookmark = true; },
-    'auto-off': (s) => { s.autoBookmark = false; clearTimeout(autoTimer); autoTimer = 0; reportPending(null); },
+    'auto-off': (s) => { s.autoBookmark = false; stopAuto(); reportPending(null); },
     'auto-toggle': (s) => { ACTIONS[s.autoBookmark ? 'auto-off' : 'auto-on'](s); },
     'time-': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime - 1, 1, 30); },
     'time+': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime + 1, 1, 30); },
@@ -933,6 +1017,7 @@
     if (keep) scrollToOffset(keep.chapter, keep.offset);
     if (save) bridge.saveSettings(JSON.stringify(s));
     updateProgress();
+    queueMarker();
   }
 
   const button = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
@@ -1003,6 +1088,7 @@
       Object.assign(state.settings, config.settings || {});
       state.systemDark = config.systemDark !== false;
       content.replaceChildren();
+      marker.classList.add('hidden');
       $('counter').textContent = '';
       applySettings(false);
       await loadBookStyles(config.styles);
@@ -1010,6 +1096,7 @@
       const offset = config.offset || 0;
       state.chapter = chapter;
       state.bookmark = { chapter, offset };
+      placeMarker(); // no chapters yet: hides it while the book loads
       flash('Loading…', 0);
       const results = await fetchAll((n, total) => { if (token === initToken) flash('Loading… ' + n + ' / ' + total, 0); });
       if (token !== initToken) return;
@@ -1022,6 +1109,7 @@
       updateBars();
       updateProgress();
       setBookmarked(true);
+      placeMarker();
       if (!state.settings.hintShown) {
         state.settings.hintShown = true;
         bridge.saveSettings(JSON.stringify(state.settings));
