@@ -16,6 +16,7 @@ import app.shiori.ocr.OcrLine
 import app.shiori.overlay.AddState
 import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.Hit
+import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.TapLayerOverlay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,13 +107,13 @@ class OverlayTapUi(
             main.post {
                 if (seq != tapSeq || frame == null) return@post
                 if (results.isEmpty()) { clearSelection(); return@post }
-                showEntry(line, hit, results)
+                showEntry(line, hit, results, context = lines.subList(0, hit.lineIndex).map { it.text })
             }
         }
     }
 
     /** Shows the popup at once with Add disabled; the AnkiDroid check fills in the state afterwards. */
-    private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>) {
+    private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, context: List<String>) {
         lateinit var p: EntryPopup
         p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) })
         p.onClose = { clearSelection() }
@@ -125,6 +126,28 @@ class OverlayTapUi(
         overlay.highlight(hit, results[0].matched.length)
         overlay.showPopup(p.view, near(line, hit.charIndex, results[0].matched.length)) { clearSelection() }
         check(p, results[0])
+        translate(p, line, context)
+    }
+
+    /**
+     * Translates the tapped line (earlier lines on screen go along as context) and shows it under the entry.
+     * Off unless an engine is set up; repeated taps on the same line hit the translation cache.
+     */
+    private fun translate(p: EntryPopup, line: OcrLine, context: List<String>) {
+        val settings = app.translationSettings
+        if (!settings.showInPopup || settings.engines().isEmpty()) return
+        p.setTranslation(LineTranslation.Pending)
+        scope.launch(Dispatchers.IO) {
+            val shown = try {
+                LineTranslation.Done(app.translateLine(line.text, context).text)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "translation failed", e)
+                LineTranslation.Failed("Translation unavailable")
+            }
+            main.post { if (popup === p) p.setTranslation(shown) }
+        }
     }
 
     /** Background AnkiDroid check; ignored if the user moved on (other word, other entry, closed). */

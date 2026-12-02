@@ -145,6 +145,18 @@ class PopupSnapshotTest {
         scene("single", EntryPopup(ctx, results.getValue("tasukaru"), AddState.DUPLICATE, onAdd = {}), lineBoxes(60f, 2), Box(400f, 60f, 520f, 104f))
         scene("bottom", EntryPopup(ctx, results.getValue("tagg"), AddState.READY, onAdd = {}), lineBoxes(800f, 2), Box(200f, 856f, 290f, 900f))
         scene("tall", EntryPopup(ctx, results.getValue("long"), AddState.READY, onAdd = {}), lineBoxes(420f, 6), Box(200f, 700f, 290f, 744f))
+        scene(
+            "translated",
+            EntryPopup(ctx, results.getValue("owaru"), AddState.READY, onAdd = {}).apply {
+                setTranslation(LineTranslation.Done("It's finally over. Let's go home."))
+            },
+            mid, Box(100f, 650f, 190f, 684f),
+        )
+        scene(
+            "translating",
+            EntryPopup(ctx, results.getValue("tasukaru"), AddState.READY, onAdd = {}).apply { setTranslation(LineTranslation.Pending) },
+            lineBoxes(60f, 2), Box(400f, 60f, 520f, 104f),
+        )
     }
 
     @Test fun rendersAllShapes() {

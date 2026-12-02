@@ -1,192 +1,195 @@
 package app.shiori
 
-import android.app.Activity
-import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
-import android.text.TextUtils
 import android.util.Log
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.shiori.dict.DictInfo
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.importYomitanZip
-import app.shiori.ui.Sumi
+import app.shiori.ui.SumiButton
+import app.shiori.ui.SumiC
+import app.shiori.ui.SumiStyle
+import app.shiori.ui.SumiSwitch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Dictionary manager as a panel: enable, order, delete and Import. Embedded in the setup screen; the host forwards
- * [onActivityResult] for [IMPORT_REQUEST]. Database work runs off the UI thread, then the list is redrawn.
+ * Dictionary manager: enable, order, delete and Import. Database work runs on IO, then the list is reloaded and
+ * [onChanged] fires. [scrollable] gives the list its own scroll (wide layout); otherwise it lays out in full inside
+ * the page's scroll.
  */
-class DictionaryPanel(
-    private val activity: Activity,
-    private val db: () -> DictionaryDb,
-    private val onChanged: () -> Unit = {},
-    private val scrollable: Boolean = true,
+@Composable
+fun DictionaryPanel(
+    db: () -> DictionaryDb,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    reloadKey: Any? = null,
+    onChanged: () -> Unit = {},
+    initial: List<DictInfo>? = null,
 ) {
-    private val ctx get() = activity
-    private fun dp(v: Int) = (v * activity.resources.displayMetrics.density).toInt()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var infos by remember { mutableStateOf(initial ?: emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf<String?>(null) }
 
-    private val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    private val progress = ProgressBar(activity).apply { isIndeterminate = true; visibility = View.GONE }
-    private val importButton = Sumi.button(activity, "Import", Sumi.Style.FILLED, padDp = 16) { pickFile() }
-    @Volatile private var busy = false
-    private var confirming: String? = null
-    private var shown: List<DictInfo> = emptyList()
-
-    val view: View = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(14), dp(10), dp(14), dp(14))
-        background = Sumi.shape(Sumi.PANEL, dp(14).toFloat())
-        val head = LinearLayout(activity).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(TextView(activity).apply {
-                text = "Dictionaries"
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                setTextColor(Sumi.TEXT)
-                typeface = Sumi.font(activity, 600)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(importButton)
-        }
-        addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
-        addView(progress, LinearLayout.LayoutParams(-1, -2))
-        if (scrollable) addView(ScrollView(activity).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        else addView(list, LinearLayout.LayoutParams(-1, -2))
-    }
-
-    /** Reloads the list from the database. */
-    fun reload() = background { }
-
-    private fun pickFile() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "application/zip"
-        }
-        activity.startActivityForResult(intent, IMPORT_REQUEST)
-    }
-
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == IMPORT_REQUEST && resultCode == Activity.RESULT_OK) data?.data?.let { importDictionary(it) }
-    }
-
-    private fun setBusy(on: Boolean) {
-        busy = on
-        progress.visibility = if (on) View.VISIBLE else View.GONE
-        importButton.isEnabled = !on
-        importButton.alpha = if (on) 0.5f else 1f
-    }
-
-    /** Runs [work] off the UI thread, then shows the refreshed list. */
-    private fun <T> background(work: () -> T) {
-        Thread {
-            try { work() } catch (e: Exception) { Log.e("Shiori", "dictionary action failed", e) }
-            val infos = db().dictionaryInfos()
-            activity.runOnUiThread { if (!activity.isDestroyed) { show(infos); onChanged() } }
-        }.start()
-    }
-
-    /** Draws [infos] now (UI thread); also used directly by tests. */
-    fun show(infos: List<DictInfo>) {
-        shown = infos
-        list.removeAllViews()
-        infos.forEachIndexed { i, d ->
-            list.addView(row(i, d, infos.size), LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) 0 else dp(6) })
-        }
-    }
-
-    private fun iconButton(label: String, desc: String, enabled: Boolean, sp: Float, color: Int, onClick: () -> Unit) =
-        Sumi.button(activity, label, Sumi.Style.GHOST, heightDp = 40, sp = sp, radiusDp = 8f, padDp = 0, visibleDp = 32f) { onClick() }.apply {
-            contentDescription = desc
-            isEnabled = enabled
-            setTextColor(color)
-            alpha = if (enabled) 1f else 0.3f
-        }
-
-    private fun row(i: Int, d: DictInfo, count: Int): LinearLayout {
-        val row = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(56)
-            setPadding(dp(6), dp(2), dp(4), dp(2))
-            background = Sumi.shape(Sumi.ROW, dp(12).toFloat())
-        }
-        row.addView(Sumi.Switch(activity).apply {
-            isOn = d.enabled
-            onChange = { on -> background { db().setEnabled(d.title, on) } }
-        }, LinearLayout.LayoutParams(dp(40), dp(40)))
-        val names = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(2), 0, 0, 0) }
-        names.addView(TextView(activity).apply {
-            text = d.title
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(if (d.enabled) Sumi.TEXT else Sumi.SECONDARY)
-            typeface = Sumi.font(activity)
-            isSingleLine = true
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-        })
-        names.addView(TextView(activity).apply {
-            text = dictMeta(d.revision)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(if (d.enabled) Sumi.META else DISABLED_META)
-            typeface = Sumi.font(activity)
-            isSingleLine = true
-            setAutoSizeTextTypeUniformWithConfiguration(9, 10, 1, TypedValue.COMPLEX_UNIT_SP) // shrinks to fit, never cut mid-word
-        })
-        row.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
-        val bw = dp(40)
-        row.addView(iconButton("▲", "Move up", i > 0 && !busy, 11f, Sumi.FAINT) { background { db().move(d.title, -1) } }, LinearLayout.LayoutParams(bw, dp(40)))
-        row.addView(iconButton("▼", "Move down", i < count - 1 && !busy, 11f, Sumi.FAINT) { background { db().move(d.title, 1) } }, LinearLayout.LayoutParams(bw, dp(40)))
-        val armed = confirming == d.title
-        val del: View = if (armed) {
-            Sumi.button(activity, "Delete?", Sumi.Style.ACCENT_OUTLINE, heightDp = 40, sp = 13f, radiusDp = 8f, padDp = 4, visibleDp = 32f) { confirmDelete(d.title) }
-                .apply { tag = "delete-confirm" }
-        } else {
-            iconButton("✕", "Delete", !busy, 13f, Sumi.SECONDARY) { armDelete(d.title) }.apply { tag = "delete" }
-        }
-        row.addView(del, LinearLayout.LayoutParams(if (armed) -2 else bw, dp(40)).apply { leftMargin = dp(2) })
-        return row
-    }
-
-    /** First tap on a row's delete: it becomes "Delete?" for 3 s; a second tap in that time deletes. */
-    internal fun armDelete(title: String) {
-        confirming = title
-        show(shown)
-        list.postDelayed({
-            if (confirming == title) { confirming = null; show(shown) }
-        }, 3000)
-    }
-
-    private fun confirmDelete(title: String) {
-        confirming = null
-        setBusy(true)
-        Thread {
-            try { db().delete(title) } catch (e: Exception) { Log.e("Shiori", "delete failed", e) }
-            val infos = db().dictionaryInfos()
-            activity.runOnUiThread { if (!activity.isDestroyed) { setBusy(false); show(infos); onChanged() } }
-        }.start()
-    }
-
-    private fun importDictionary(uri: Uri) {
-        setBusy(true)
-        Thread {
-            try {
-                activity.contentResolver.openInputStream(uri)?.let { importYomitanZip(it, db()) }
-            } catch (e: Exception) {
-                Log.e("Shiori", "dictionary import failed", e)
+    fun run(work: () -> Unit) {
+        scope.launch {
+            busy = true
+            infos = withContext(Dispatchers.IO) {
+                try { work() } catch (e: Exception) { Log.e("Shiori", "dictionary action failed", e) }
+                db().dictionaryInfos()
             }
-            val infos = db().dictionaryInfos()
-            activity.runOnUiThread { if (!activity.isDestroyed) { setBusy(false); show(infos); onChanged() } }
-        }.start()
+            busy = false
+            onChanged()
+        }
     }
 
-    companion object {
-        const val IMPORT_REQUEST = 1002
-        private val DISABLED_META = Color.parseColor("#7A8292")
+    LaunchedEffect(reloadKey) {
+        if (initial == null) infos = withContext(Dispatchers.IO) { db().dictionaryInfos() }
+    }
+    // First tap on delete arms it as "Delete?" for 3 s; a second tap in that time deletes.
+    LaunchedEffect(confirming) {
+        if (confirming != null) { delay(3000); confirming = null }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) run { context.contentResolver.openInputStream(uri)?.use { importYomitanZip(it, db()) } }
+    }
+
+    Column(
+        modifier
+            .background(SumiC.panel, RoundedCornerShape(14.dp))
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Dictionaries", style = SumiC.style(17.sp, weight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            SumiButton("Import", style = SumiStyle.FILLED, enabled = !busy, padding = 16.dp) {
+                picker.launch(arrayOf("application/zip"))
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 4.dp), color = SumiC.accent, trackColor = SumiC.control)
+
+        val row: @Composable (Int, DictInfo) -> Unit = { i, d ->
+            DictionaryRow(
+                d, i, infos.size, busy, armed = confirming == d.title,
+                onToggle = { on -> run { db().setEnabled(d.title, on) } },
+                onMove = { delta -> run { db().move(d.title, delta) } },
+                onDelete = {
+                    if (confirming == d.title) { confirming = null; run { db().delete(d.title) } } else confirming = d.title
+                },
+            )
+        }
+        if (infos.isEmpty() && !busy) {
+            Text(
+                "Import Yomitan dictionaries: a term dictionary such as Jitendex or JMdict, and optionally a frequency list such as JPDB.",
+                style = SumiC.style(13.sp, SumiC.secondary),
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        if (scrollable) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                itemsIndexed(infos, key = { _, d -> d.title }) { i, d -> row(i, d) }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { infos.forEachIndexed { i, d -> row(i, d) } }
+        }
     }
 }
+
+@Composable
+private fun DictionaryRow(
+    d: DictInfo,
+    index: Int,
+    count: Int,
+    busy: Boolean,
+    armed: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onMove: (Int) -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .background(SumiC.row, RoundedCornerShape(12.dp))
+            .padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SumiSwitch(d.enabled, onToggle, Modifier.semantics { contentDescription = "Use ${d.title}" })
+        Column(Modifier.weight(1f).padding(start = 2.dp)) {
+            Text(
+                d.title,
+                style = SumiC.style(14.sp, if (d.enabled) SumiC.text else SumiC.secondary),
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+            val meta = dictMeta(d.revision)
+            if (meta.isNotEmpty()) {
+                Text(meta, style = SumiC.style(10.5.sp, if (d.enabled) SumiC.meta else DISABLED_META), maxLines = 1)
+            }
+        }
+        IconText("▲", "Move up", index > 0 && !busy) { onMove(-1) }
+        IconText("▼", "Move down", index < count - 1 && !busy) { onMove(1) }
+        Spacer(Modifier.width(2.dp))
+        if (armed) {
+            SumiButton("Delete?", style = SumiStyle.ACCENT_OUTLINE, visible = 32.dp, fontSize = 13.sp, padding = 6.dp, onClick = onDelete)
+        } else {
+            IconText("✕", "Delete", !busy, size = 13, color = SumiC.secondary, onClick = onDelete)
+        }
+    }
+}
+
+@Composable
+private fun IconText(glyph: String, desc: String, enabled: Boolean, size: Int = 11, color: Color = SumiC.faint, onClick: () -> Unit) {
+    SumiButton(
+        glyph,
+        modifier = Modifier.width(40.dp).semantics { contentDescription = desc },
+        style = SumiStyle.GHOST,
+        enabled = enabled,
+        visible = 32.dp,
+        fontSize = size.sp,
+        color = color,
+        padding = 0.dp,
+        onClick = onClick,
+    )
+}
+
+private val DISABLED_META = Color(0xFF7A8292)
 
 /** Short second line for a dictionary row: "Terms, 2025.02.11.0" becomes "Terms 2025-02-11"; never cut mid-word. */
 internal fun dictMeta(revision: String?): String {
