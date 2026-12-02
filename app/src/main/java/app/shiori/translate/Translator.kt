@@ -19,6 +19,11 @@ data class TranslationRequest(
     val pair: LanguagePair,
     /** Recent translations (oldest first), sent to server LLMs as context. On-device models get none (prefill cost). */
     val history: List<ContextRing.Pair> = emptyList(),
+    /**
+     * Source-language text that comes before [text] in the book, for reference only (never translated). Used by the
+     * reader; engines that can't use it (Firefox Translations) ignore it. Empty for games.
+     */
+    val context: String = "",
     /** Fixed renderings for names and terms, e.g. "ルフィ" → "Luffy". */
     val glossary: Map<String, String> = emptyMap(),
 )

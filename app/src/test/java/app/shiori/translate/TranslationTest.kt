@@ -41,6 +41,15 @@ class TranslationTest {
         assertEquals(1, b.calls)
     }
 
+    @Test fun `a book context is part of the cache key`() = runTest {
+        val b = FakeEngine("b")
+        val service = TranslationService(listOf(b))
+        service.translate(TranslationRequest("いつもどおり", jaEn))
+        assertFalse(service.translate(TranslationRequest("いつもどおり", jaEn, context = "ココの棚を見て")).fromCache)
+        assertTrue(service.translate(TranslationRequest("いつもどおり", jaEn, context = "ココの棚を見て")).fromCache)
+        assertEquals(2, b.calls)
+    }
+
     @Test fun `falls back on failure and honors preferred engine`() = runTest {
         val nmt = FakeEngine("nmt")
         assertEquals("nmt", TranslationService(listOf(FakeEngine("llm", fail = true), nmt)).translate(TranslationRequest("猫", jaEn)).engineId)
@@ -79,6 +88,22 @@ class TranslationTest {
         val msgs = TranslationPrompt.build(TranslationRequest("猫", jaEn, history = history), PromptStyle.MT_MODEL)
         assertEquals(1, msgs.size)
         assertEquals("Translate the following segment into English, without additional explanation.\n\n猫", msgs.single().content)
+    }
+
+    @Test fun `server prompt puts the book context in place of the ring's dialogue block`() {
+        val history = listOf(ContextRing.Pair("犬", "Dog", 0, "ja", "en"))
+        val withCtx = TranslationPrompt.build(TranslationRequest("猫だ。", jaEn, history = history, context = "前の文。"), PromptStyle.GENERAL)
+        val user = withCtx.last().content
+        assertEquals("Text that comes before, for reference only (do not translate it):\n前の文。\n\nTranslate:\n猫だ。", user)
+        assertFalse(user.contains("Recent dialogue"))
+        val plain = TranslationPrompt.build(TranslationRequest("猫だ。", jaEn, history = history), PromptStyle.GENERAL).last().content
+        assertEquals(ContextRing.block(history) + "Translate:\n猫だ。", plain)
+    }
+
+    @Test fun `a book request carries context and no game history`() {
+        val r = app.shiori.bookRequest("猫だ。", "前の文。", jaEn)
+        assertEquals("前の文。", r.context)
+        assertTrue(r.history.isEmpty())
     }
 
     @Test fun `clean keeps quotes the source had and drops trailing notes`() {

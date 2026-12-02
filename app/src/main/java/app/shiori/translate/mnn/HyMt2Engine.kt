@@ -33,7 +33,7 @@ class HyMt2Engine(
 
     override suspend fun translate(request: TranslationRequest): String {
         if (!pack.isInstalled()) throw TranslationException("$DISPLAY_NAME is not downloaded")
-        return engine().translate(request.text, request.pair.target, pack.dir.absolutePath, AVAIL_MEM_FLOOR)
+        return engine().translate(request.text, request.pair.target, pack.dir.absolutePath, AVAIL_MEM_FLOOR, request.context)
     }
 
     companion object {

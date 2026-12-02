@@ -232,8 +232,8 @@ class ReaderActivity : Activity() {
     private inner class Bridge {
         @JavascriptInterface fun ready() = js("Reader.init(${initConfig()})")
 
-        @JavascriptInterface fun tap(text: String, index: Int, left: Float, top: Float, right: Float, bottom: Float) =
-            main.post { onTap(text, index, RectF(left, top, right, bottom)) }
+        @JavascriptInterface fun tap(text: String, index: Int, before: String, left: Float, top: Float, right: Float, bottom: Float) =
+            main.post { onTap(text, index, before, RectF(left, top, right, bottom)) }
 
         /** The bookmark (where the book reopens), set by the 栞 button or by auto bookmark. */
         @JavascriptInterface fun progress(chapter: Int, offset: Int, fraction: Double) {
@@ -257,7 +257,7 @@ class ReaderActivity : Activity() {
     // ── lookup popup ────────────────────────────────────────────────────────
 
     /** [cssRect] is the tapped character in CSS pixels of the page. */
-    private fun onTap(paragraph: String, index: Int, cssRect: RectF) {
+    private fun onTap(paragraph: String, index: Int, before: String, cssRect: RectF) {
         closePopup()
         val seq = ++tapSeq
         scope.launch(Dispatchers.Default) {
@@ -269,13 +269,13 @@ class ReaderActivity : Activity() {
             }
             main.post {
                 if (seq != tapSeq || isDestroyed) return@post
-                if (results.isNotEmpty()) showPopup(paragraph, index, cssRect, results)
+                if (results.isNotEmpty()) showPopup(paragraph, index, before, cssRect, results)
                 else if (note != null) showNote(note, cssRect)
             }
         }
     }
 
-    private fun showPopup(paragraph: String, index: Int, cssRect: RectF, results: List<LookupResult>) {
+    private fun showPopup(paragraph: String, index: Int, before: String, cssRect: RectF, results: List<LookupResult>) {
         val d = resources.displayMetrics.density
         val word = Box(cssRect.left * d, cssRect.top * d, cssRect.right * d, cssRect.bottom * d)
         // The card shows the sentence, not the whole paragraph; the match index moves with it.
@@ -295,7 +295,7 @@ class ReaderActivity : Activity() {
         attachCard(p.view, CardKind.Popup, word) { popup === p }
         js("Reader.highlight(${results[0].matched.length})")
         check(p, results[0])
-        translate(p, sentence.trim())
+        translate(p, sentence.trim(), ReaderContext.forSentence(before, paragraph, sentenceStart))
     }
 
     /** Puts [v] in popupHost next to [word] (frame px) and keeps it placed while [current] holds. */
@@ -339,11 +339,12 @@ class ReaderActivity : Activity() {
             val text = (info["text"] as? JsonPrimitive)?.content.orEmpty()
             if (text.isEmpty() || isDestroyed) return@evaluateJavascript
             fun f(k: String) = (info[k] as? JsonPrimitive)?.floatOrNull ?: 0f
-            showTranslationCard(text, RectF(f("left"), f("top"), f("right"), f("bottom")))
+            val before = (info["before"] as? JsonPrimitive)?.content.orEmpty()
+            showTranslationCard(text, ReaderContext.forSelection(before), RectF(f("left"), f("top"), f("right"), f("bottom")))
         }
     }
 
-    private fun showTranslationCard(text: String, cssRect: RectF) {
+    private fun showTranslationCard(text: String, context: String, cssRect: RectF) {
         closePopup()
         val seq = ++translateSeq
         scope.launch(Dispatchers.IO) {
@@ -356,8 +357,7 @@ class ReaderActivity : Activity() {
                 if (!can) return@post
                 scope.launch(Dispatchers.IO) {
                     val shown = try {
-                        // Not recorded: a selection is not a line of the story, so it stays out of the context ring.
-                        LineTranslation.Done(app.translateText(text, record = false).text)
+                        LineTranslation.Done(app.translateInBook(text, context).text)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -382,13 +382,13 @@ class ReaderActivity : Activity() {
         js("Reader.clearHighlight()")
     }
 
-    private fun translate(p: EntryPopup, sentence: String) {
+    private fun translate(p: EntryPopup, sentence: String, context: String) {
         if (!app.translationSettings.showInPopup || sentence.isEmpty()) return
         scope.launch(Dispatchers.IO) {
             if (!app.canTranslate()) return@launch
             main.post { if (popup === p) p.setTranslation(LineTranslation.Pending) }
             val shown = try {
-                LineTranslation.Done(app.translateText(sentence).text)
+                LineTranslation.Done(app.translateInBook(sentence, context).text)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

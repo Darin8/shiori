@@ -133,15 +133,51 @@ const counter = async (page) => {
     await page.mouse.click(p.x, p.y);
     const tap = await lastCall(page, 'tap');
     check(`${label}: tap reports paragraph and index`, tap && tap[1] === '吾輩は猫である。名前はまだ無い。' && tap[2] === 3, JSON.stringify(tap?.slice(0, 3)));
+    check(`${label}: tap reports the text before (the heading, no furigana)`, tap && tap[3] === '第一章', JSON.stringify(tap?.[3]));
+    check(`${label}: tap rect follows the context`, tap && tap.length === 8 && tap[6] > tap[4], JSON.stringify(tap?.slice(4)));
     await page.evaluate(() => window.Reader.highlight(1));
     await page.screenshot({ path: `${shots}/${label}-highlight.png` });
+
+    // Context before a tap: the previous paragraphs, no furigana, block breaks as \n, at most 400 characters.
+    const p2 = await charCenter(page, 'ど');
+    await page.mouse.click(p2.x, p2.y);
+    const tap2 = await lastCall(page, 'tap');
+    check(`${label}: tap context holds the previous blocks, furigana free`, tap2 && tap2[3] === '第一章\n吾輩は猫である。名前はまだ無い。' && !/ねこ|けんとう/.test(tap2[3]), JSON.stringify(tap2?.[3]));
+    const p4 = await page.evaluate(async () => {
+      // A paragraph far into the chapter, scrolled into view.
+      const n = window.Reader._state.chapters[0].nodes.filter((x) => x.data.startsWith('この書生'))[3];
+      n.parentElement.scrollIntoView({ inline: 'center', block: 'center' });
+      await new Promise((r) => setTimeout(r, 300));
+      const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, 1);
+      const b = r.getBoundingClientRect();
+      return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
+    });
+    await page.mouse.click(p4.x, p4.y);
+    const tap4 = await lastCall(page, 'tap');
+    check(`${label}: tap context is capped at 400 characters, from the end`, tap4 && tap4[3].length === 400 && tap4[3].endsWith('それは書生という人間中で一番獰悪な種族であったそうだ。'), `${tap4?.[3].length}`);
+    // The first block of a chapter: the context comes from the end of the chapter before.
+    const cross = await page.evaluate(async () => {
+      window.Reader.goTo(1, 0);
+      await new Promise((r) => setTimeout(r, 400));
+      const t = window.Reader._state.chapters[1].nodes[0];
+      const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 1);
+      const b = r.getBoundingClientRect();
+      return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, head: t.data };
+    });
+    await page.mouse.click(cross.x, cross.y);
+    const tap5 = await lastCall(page, 'tap');
+    check(`${label}: tap context crosses into the previous chapter`, tap5 && tap5[1] === cross.head && /次は第二章へ。$/.test(tap5[3]) && tap5[3].includes('赤字') && tap5[3].length <= 400, JSON.stringify(tap5?.slice(0, 4)));
+    if (await page.evaluate(() => !document.getElementById('topbar').classList.contains('hidden'))) await page.evaluate(() => window.Reader.toggleBars());
+    await page.evaluate(() => window.Reader.goTo(0, 0));
+    await settle(page);
 
     // Tap on furigana: no lookup.
     const before = (await page.evaluate(() => window.calls.length));
     const rt = await page.evaluate(() => { const b = document.querySelector('#content rt').getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; });
+    const tapsBefore = await page.evaluate(() => window.calls.filter((c) => c[0] === 'tap').length);
     await page.mouse.click(rt.x, rt.y);
     const taps = await page.evaluate(() => window.calls.filter((c) => c[0] === 'tap').length);
-    check(`${label}: tapping ruby does not look up`, taps === 1, `taps=${taps}`);
+    check(`${label}: tapping ruby does not look up`, taps === tapsBefore, `taps=${taps} before=${tapsBefore}`);
     // That tap toggled the bars instead; close them again.
     if (await page.evaluate(() => !document.getElementById('topbar').classList.contains('hidden'))) {
       await page.screenshot({ path: `${shots}/${label}-bars.png` });
@@ -168,6 +204,20 @@ const counter = async (page) => {
     });
     check(`${label}: selectedText drops furigana across a ruby`, sel.spanning === '吾輩は猫である', JSON.stringify(sel.spanning));
     check(`${label}: selectedText is empty without a selection`, sel.empty === '');
+    const selBefore = await page.evaluate(() => {
+      const R = window.Reader, c = R._state.chapters[0];
+      const node = c.nodes.find((n) => n.data.startsWith('どこで'));
+      const s = getSelection(), r = document.createRange();
+      r.setStart(node, 3); r.setEnd(node, 6);
+      s.removeAllRanges(); s.addRange(r);
+      const mid = JSON.parse(R.selectionInfo());
+      const h = document.createRange(); h.setStart(c.nodes[0], 0); h.setEnd(c.nodes[0], 2);
+      s.removeAllRanges(); s.addRange(h);
+      const head = JSON.parse(R.selectionInfo());
+      s.removeAllRanges();
+      return { mid, head };
+    });
+    check(`${label}: selectionInfo.before holds the text before the selection`, selBefore.mid.before === '第一章\n吾輩は猫である。名前はまだ無い。\nどこで' && selBefore.head.before === '', JSON.stringify(selBefore));
     check(`${label}: selectionInfo has text and a box`, sel.info.text === '吾輩は猫である' && sel.info.right > sel.info.left && sel.info.bottom > sel.info.top, JSON.stringify(sel.info));
     check(`${label}: book text is selectable, furigana and bars are not`, /text/.test(sel.textSelectable) && sel.rtSelectable === 'none' && sel.barSelectable === 'none', JSON.stringify([sel.textSelectable, sel.rtSelectable, sel.barSelectable]));
     check(`${label}: sentence bounds follow Sentences.kt`, JSON.stringify(sel.bounds) === '[0,8]' && JSON.stringify(sel.quote) === '[6,13]', JSON.stringify([sel.bounds, sel.quote]));

@@ -40,7 +40,11 @@ object TranslationPrompt {
                         request.glossary.forEach { (k, v) -> append("- $k → $v\n") }
                     }
                 }
-                val user = ContextRing.block(request.history) + "Translate:\n" + request.text
+                // A reader's preceding book text replaces the game ring's dialogue block.
+                val before = if (request.context.isNotBlank()) {
+                    "Text that comes before, for reference only (do not translate it):\n${request.context}\n\n"
+                } else ContextRing.block(request.history)
+                val user = before + "Translate:\n" + request.text
                 listOf(ChatMessage(ChatMessage.Role.SYSTEM, system), ChatMessage(ChatMessage.Role.USER, user))
             }
         }

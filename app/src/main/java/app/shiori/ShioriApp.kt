@@ -68,10 +68,9 @@ class ShioriApp : Application() {
     val contextRing = ContextRing()
 
     /**
-     * Translates one unit of Japanese (a text block from the overlay, a sentence from a reader) into the user's target
-     * language, with the recent translations as context, and records the result for the next call (unless [record] is
-     * false: a reader's free text selection is not a line of the story and must not become context). Suspends on
-     * network; throws on failure.
+     * Translates one unit of Japanese from a game (a text block from the overlay) into the user's target language, with
+     * the recent translations as context, and records the result for the next call (unless [record] is false).
+     * Suspends on network; throws on failure. The reader uses [translateInBook] instead.
      */
     suspend fun translateText(text: String, record: Boolean = true): TranslationResult {
         val (source, target) = translationPair()
@@ -81,4 +80,17 @@ class ShioriApp : Application() {
         if (record) contextRing.push(text.trim(), result.text, source, target)
         return result
     }
+
+    /**
+     * Translates a sentence or selection of a book with the book text before it as [context]. Unlike [translateText]
+     * it neither reads nor feeds the game ring: the story's own preceding text is the context.
+     */
+    suspend fun translateInBook(text: String, context: String): TranslationResult {
+        val (source, target) = translationPair()
+        return translation.translate(bookRequest(text, context, LanguagePair(source, target)))
+    }
 }
+
+/** The request for a reader: the book's preceding text as context, nothing from the game ring. */
+internal fun bookRequest(text: String, context: String, pair: LanguagePair) =
+    TranslationRequest(text, pair, history = emptyList(), context = context)

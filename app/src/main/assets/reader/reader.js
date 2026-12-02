@@ -31,6 +31,7 @@
   const BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dd,dt,figcaption,section,article,body';
   const DROP = 'script,style,link,meta,iframe,object,embed,noscript,form,input,button,audio,video';
   const SHEETS = ['toc', 'settings'];
+  const CONTEXT_CHARS = 400; // book text before a tap or selection, sent to the app as translation context
 
   const state = {
     base: '', spine: [], toc: [], title: '',
@@ -513,7 +514,8 @@
     const index = offsetOf(root, hit.node, hit.offset);
     state.lastTap = { block: root, index };
     const r = hit.rect;
-    bridge.tap(blockText(root), index, r.left, r.top, r.right, r.bottom);
+    const first = textNodes(root)[0];
+    bridge.tap(blockText(root), index, first ? textBefore(first, 0) : '', r.left, r.top, r.right, r.bottom);
   }
   viewport.addEventListener('click', onTap);
 
@@ -563,6 +565,36 @@
     const b = el && el.closest(BLOCKS);
     return b && content.contains(b) ? b : content;
   };
+
+  /**
+   * The book text before (node, offset), where node is a counted text node: at most CONTEXT_CHARS characters, without
+   * furigana, '\n' between blocks, crossing paragraphs and chapters. Walks backwards and stops once it has enough,
+   * so it costs about CONTEXT_CHARS characters of text whatever the book's size. Only called on a tap or selection.
+   */
+  function textBefore(node, offset) {
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        return n.parentElement && n.parentElement.closest('rt,rp') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    walker.currentNode = node;
+    const parts = []; // last piece first
+    let len = 0, block = blockOf(node), data = node.data.slice(0, offset);
+    for (let n = node; ; ) {
+      if (data && !(/^\s*$/.test(data) && data.includes('\n'))) { // markup indentation between blocks is not text
+        const b = blockOf(n);
+        if (b !== block && len) { parts.push('\n'); len++; }
+        block = b;
+        parts.push(data.slice(-(CONTEXT_CHARS - len)));
+        len += parts[parts.length - 1].length;
+      }
+      if (len >= CONTEXT_CHARS) break;
+      n = walker.previousNode();
+      if (!n) break;
+      data = n.data;
+    }
+    return parts.reverse().join('').slice(-CONTEXT_CHARS);
+  }
 
   /** (node, offset) at ruby-free [target] in [root], as a range start (so the start of a node is not the end of the one before). */
   function startPoint(root, target) {
@@ -650,12 +682,31 @@
     if (sel && sel.rangeCount) sel.removeAllRanges();
   }
 
-  /** {text, left, top, right, bottom} (CSS px) of the selection, for the app's translation card. */
+  /** The book text before the start of the selection (see textBefore); '' when it can't be placed. */
+  function selectionBefore() {
+    const r = window.getSelection().getRangeAt(0);
+    let node = r.startContainer, offset = r.startOffset;
+    if (node.nodeType !== Node.TEXT_NODE) {
+      // Element boundary: start at the first text node in the child it points at, and take nothing from that one.
+      const child = node.childNodes[offset];
+      if (!child) return '';
+      if (child.nodeType === Node.TEXT_NODE) { node = child; offset = 0; } else {
+        const w = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
+        const n = w.nextNode();
+        if (!n) return '';
+        node = n; offset = 0;
+      }
+    }
+    if (node.parentElement && node.parentElement.closest('rt,rp')) return '';
+    return textBefore(node, offset);
+  }
+
+  /** {text, before, left, top, right, bottom} (CSS px) of the selection, for the app's translation card. */
   function selectionInfo() {
     const text = selectedText();
     if (!text) return JSON.stringify({ text: '' });
     const b = window.getSelection().getRangeAt(0).getBoundingClientRect();
-    return JSON.stringify({ text, left: b.left, top: b.top, right: b.right, bottom: b.bottom });
+    return JSON.stringify({ text, before: selectionBefore(), left: b.left, top: b.top, right: b.right, bottom: b.bottom });
   }
 
   function followLink(href) {
