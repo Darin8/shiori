@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,9 +34,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,7 +67,6 @@ import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
 import app.shiori.ui.Hairline
 import app.shiori.ui.SettingRow
-import app.shiori.ui.Sumi
 import app.shiori.ui.SumiButton
 import app.shiori.ui.SumiC
 import app.shiori.ui.SumiSegmented
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Sumi.INK))
+        enableEdgeToEdge()
         mode = prefs.getString(PREF_MODE, null) ?: "play"
         setContent { SumiTheme { ui?.let { SetupScreen(it) } } }
         val notificationsGranted =
@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
             }
             if (s.mode == OcrMode.LIVE) add {
                 SettingRow("Interval") {
-                    SumiSegmented(LiveInterval.choices.map { "$it s" }, LiveInterval.choices.indexOf(s.intervalSeconds), outlined = true, itemWidth = 44.dp) { i ->
+                    SumiSegmented(LiveInterval.choices.map { "$it s" }, LiveInterval.choices.indexOf(s.intervalSeconds), itemWidth = 56.dp) { i ->
                         val v = LiveInterval.choices[i]
                         if (v != s.intervalSeconds) prefs.edit().putInt(LiveInterval.PREF_SECONDS, v).apply()
                     }
@@ -319,7 +319,7 @@ class MainActivity : ComponentActivity() {
                     SumiButton(
                         regionLabel(s.regionCount),
                         enabled = s.hasFrame,
-                        style = if (needsRegionForLive(s.mode, s.regionCount)) SumiStyle.ACCENT_OUTLINE else SumiStyle.OUTLINED,
+                        style = if (needsRegionForLive(s.mode, s.regionCount)) SumiStyle.FILLED else SumiStyle.OUTLINED,
                         onClick = ::openRegions,
                     )
                 }
@@ -358,7 +358,7 @@ class MainActivity : ComponentActivity() {
                         keysLabel(s.status.hotkeyKeys),
                         style = SumiC.style(14.sp),
                         modifier = Modifier
-                            .background(SumiC.control, RoundedCornerShape(6.dp))
+                            .background(SumiC.control, MaterialTheme.shapes.small)
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -404,7 +404,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun SessionButton(s: SetupUi, modifier: Modifier) {
         val needRegion = !s.sessionActive && needsRegionForLive(s.mode, s.regionCount)
-        val shape = RoundedCornerShape(12.dp)
+        val shape = MaterialTheme.shapes.medium
         val focus = androidx.compose.runtime.remember { FocusRequester() }
         Box(
             modifier

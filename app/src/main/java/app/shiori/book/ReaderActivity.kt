@@ -36,6 +36,7 @@ import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.placePopup
 import app.shiori.ui.Sumi
+import app.shiori.ui.SumiPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +72,7 @@ class ReaderActivity : Activity() {
     private lateinit var popupHost: FrameLayout
 
     private var popup: EntryPopup? = null
+    private var pal: SumiPalette = Sumi.DARK
     /** Whatever card popupHost shows (dictionary popup or note), for hit-testing; null when none. */
     private var card: View? = null
     private var cardKind = CardKind.Popup
@@ -99,9 +101,10 @@ class ReaderActivity : Activity() {
         io.execute { app.library.markOpened(record.id) }
         vertical = readerSettings().let { (it["vertical"] as? JsonPrimitive)?.content != "false" }
 
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Sumi.INK))
+        pal = palFor(readerSettings()["theme"]?.let { (it as? JsonPrimitive)?.content })
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(pal.surface))
         web = WebView(this).apply {
-            setBackgroundColor(Sumi.INK)
+            setBackgroundColor(pal.surface)
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
@@ -145,6 +148,7 @@ class ReaderActivity : Activity() {
             addView(popupHost, FrameLayout.LayoutParams(-1, -1))
         })
         immersive()
+        applySystemBarIcons()
         web.loadUrl("$ASSETS_ORIGIN/reader/reader.html")
     }
 
@@ -165,6 +169,26 @@ class ReaderActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) immersive()
+    }
+
+    /** Reader theme to palette: the page has its own Dark/Light setting, independent of the phone's. */
+    private fun palFor(theme: String?) = if (theme == "light") Sumi.LIGHT else Sumi.DARK
+
+    /** Dark icons on a light page, light icons on a dark one. */
+    private fun applySystemBarIcons() {
+        val light = pal === Sumi.LIGHT
+        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+    }
+
+    /** The page's theme changed: window, WebView background, bar icons and later popups follow. */
+    private fun applyTheme(theme: String?) {
+        val next = palFor(theme)
+        if (next === pal) return
+        pal = next
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(pal.surface))
+        web.setBackgroundColor(pal.surface)
+        applySystemBarIcons()
     }
 
     private fun immersive() {
@@ -264,6 +288,8 @@ class ReaderActivity : Activity() {
         @JavascriptInterface fun saveSettings(json: String) {
             app.prefs.edit().putString(PREF_SETTINGS, json).apply()
             vertical = !json.contains("\"vertical\":false")
+            val theme = try { ((kotlinx.serialization.json.Json.parseToJsonElement(json) as? JsonObject)?.get("theme") as? JsonPrimitive)?.content } catch (e: Exception) { null }
+            main.post { if (!isDestroyed) applyTheme(theme) }
         }
 
         @JavascriptInterface fun bars(shown: Boolean) { barsShown = shown; main.post { if (!isDestroyed) updateBackCallback() } }
@@ -313,7 +339,7 @@ class ReaderActivity : Activity() {
         val sentenceStart = if (range.isEmpty()) 0 else range.first
 
         lateinit var p: EntryPopup
-        p = EntryPopup(this, results, AddState.CHECKING, onAdd = { r -> add(p, sentence, index - sentenceStart, r) })
+        p = EntryPopup(this, results, AddState.CHECKING, onAdd = { r -> add(p, sentence, index - sentenceStart, r) }, pal = pal)
         p.onClose = { closePopup() }
         p.onIndexChanged = { r ->
             js("Reader.highlight(${r.matched.length})")
@@ -351,7 +377,7 @@ class ReaderActivity : Activity() {
 
     /** A transient message card near [cssRect]; any tap closes it (and still reaches the page), and it goes by itself after about 2 s. */
     private fun showNote(message: String, cssRect: RectF) {
-        val v = ReaderCard.note(this, message).view
+        val v = ReaderCard.note(this, pal, message).view
         attachCard(v, CardKind.Note, cssBox(cssRect)) { card === v }
         main.postDelayed({ if (card === v && !isDestroyed) closePopup() }, NOTE_MS)
     }
@@ -411,7 +437,7 @@ class ReaderActivity : Activity() {
     /** The card's picture is the page as it looks now, popup excluded. */
     private fun add(p: EntryPopup, sentence: String, matchStart: Int, r: LookupResult) {
         val shot = Bitmap.createBitmap(web.width.coerceAtLeast(1), web.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        web.draw(Canvas(shot).apply { drawColor(Sumi.INK) })
+        web.draw(Canvas(shot).apply { drawColor(pal.surface) })
         scope.launch(Dispatchers.IO) {
             val id = when (val t = target()) {
                 is AnkiTarget.Unavailable -> null

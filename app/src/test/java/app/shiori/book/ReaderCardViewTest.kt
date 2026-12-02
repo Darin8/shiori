@@ -25,7 +25,7 @@ class ReaderCardViewTest {
     )
 
     @Test fun noteWrapsItsTextWithinThePopupWidth() {
-        val v = ReaderCard.note(context, "No match for 「●８月22日」").view
+        val v = ReaderCard.note(context, app.shiori.ui.Sumi.DARK, "No match for 「●８月22日」").view
         measure(v)
         assertTrue("width ${v.measuredWidth}", v.measuredWidth > 0)
         assertTrue("width ${v.measuredWidth} > $popupW", v.measuredWidth <= popupW)

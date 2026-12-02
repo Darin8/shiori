@@ -1,7 +1,6 @@
 package app.shiori.book
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
@@ -11,6 +10,7 @@ import android.widget.TextView
 import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.popupWidth
 import app.shiori.ui.Sumi
+import app.shiori.ui.SumiPalette
 
 /**
  * Swallows the rest of a touch gesture whose first touch closed a card: the page underneath must not see a tap that
@@ -40,11 +40,11 @@ fun noMatchMessage(paragraph: String, index: Int, max: Int = 6): String {
 const val NO_DICTIONARY_MESSAGE = "No dictionary yet. Import one under Dictionaries on the main screen."
 
 /**
- * A small card in the dictionary popup's look (panel colour, outline, 14dp corners, Plex Sans JP): used for the reader's
+ * A small card in the dictionary popup's look (surfaceContainerHigh, outlineVariant, 12dp corners, Plex Sans JP): used for the reader's
  * notes. [fixedWidth] gives it the popup's width, otherwise it wraps its text
  * up to that width.
  */
-class ReaderCard(private val context: Context, fixedWidth: Boolean) {
+class ReaderCard(private val context: Context, private val pal: SumiPalette, fixedWidth: Boolean) {
     private val metrics = context.resources.displayMetrics
     private val density = metrics.density
     private fun dp(v: Int) = (v * density).toInt()
@@ -56,9 +56,9 @@ class ReaderCard(private val context: Context, fixedWidth: Boolean) {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(18), dp(12), dp(18), dp(12))
         background = GradientDrawable().apply {
-            cornerRadius = dp(14).toFloat()
-            setColor(Color.argb(230, 0x15, 0x17, 0x1C))
-            setStroke(dp(1), Sumi.OUTLINE)
+            cornerRadius = dp(Sumi.M.toInt()).toFloat()
+            setColor(pal.surfaceContainerHigh)
+            setStroke(dp(1), pal.outlineVariant)
         }
         elevation = dp(8).toFloat()
     }
@@ -88,28 +88,18 @@ class ReaderCard(private val context: Context, fixedWidth: Boolean) {
         }
 
     fun rule(topDp: Int = 10) {
-        body.addView(View(context).apply { setBackgroundColor(Sumi.HAIR) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(topDp) })
+        body.addView(View(context).apply { setBackgroundColor(pal.outlineVariant) }, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(topDp) })
     }
 
     fun button(label: String, topDp: Int = 8, onClick: () -> Unit): TextView =
-        TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(Sumi.TEXT)
-            typeface = semibold
-            gravity = Gravity.CENTER
-            minHeight = dp(44)
-            minWidth = dp(72)
-            setPadding(dp(16), 0, dp(16), 0)
-            background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Sumi.CONTROL) }
-            text = label
-            setOnClickListener { onClick() }
+        Sumi.button(context, pal, label, Sumi.Style.TONAL, onClick = onClick).apply {
             body.addView(this, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(topDp); gravity = Gravity.END })
         }
 
     companion object {
         /** A one-message card ("No match for …"). */
-        fun note(context: Context, message: String): ReaderCard = ReaderCard(context, false).apply {
-            text(14f, Color.parseColor("#C9D0DB")).apply { text = message; setLineSpacing(0f, 1.1f) }
+        fun note(context: Context, pal: SumiPalette, message: String): ReaderCard = ReaderCard(context, pal, false).apply {
+            text(14f, pal.onSurface).apply { text = message; setLineSpacing(0f, 1.1f) }
         }
     }
 }

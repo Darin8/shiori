@@ -14,6 +14,7 @@ import android.widget.TextView
 import app.shiori.dict.LookupResult
 import app.shiori.dict.groupFrequencies
 import app.shiori.ui.Sumi
+import app.shiori.ui.SumiPalette
 import kotlin.math.log10
 
 /** A popup root whose total height can be capped so its content scrolls. */
@@ -49,6 +50,8 @@ class EntryPopup(
     addState: AddState,
     private val onAdd: (LookupResult) -> Unit,
     unavailableLabel: String? = null,
+    /** Colours: the phone's setting over a game, the reader's own theme in the reader. */
+    private val pal: SumiPalette = Sumi.palette(context),
 ) {
     var onIndexChanged: ((LookupResult) -> Unit)? = null
     var onClose: (() -> Unit)? = null
@@ -70,16 +73,16 @@ class EntryPopup(
 
     private val headword = RubyView(context).apply { setTypeface(semibold) }
     private val meta = ChipFlow(context, dp(10), dp(2)).apply { clipChildren = false }
-    private val status = text(11f, Sumi.SECONDARY)
+    private val status = text(11f, pal.onSurfaceVariant)
     private val glossary = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private val translationRule = View(context).apply { setBackgroundColor(Sumi.HAIR); visibility = View.GONE }
-    private val translationText = text(14f, Color.parseColor("#C9D0DB")).apply {
+    private val translationRule = View(context).apply { setBackgroundColor(pal.outlineVariant); visibility = View.GONE }
+    private val translationText = text(14f, pal.onSurface).apply {
         visibility = View.GONE
         setLineSpacing(0f, 1.1f)
     }
     private val prev = stepButton("‹") { step(-1) }
     private val next = stepButton("›") { step(1) }
-    private val counter = text(12f, Sumi.SECONDARY).apply { gravity = Gravity.CENTER; setPadding(dp(4), 0, dp(4), 0) }
+    private val counter = text(12f, pal.onSurfaceVariant).apply { gravity = Gravity.CENTER; setPadding(dp(4), 0, dp(4), 0) }
     private val stepper = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -88,11 +91,8 @@ class EntryPopup(
         addView(counter, LinearLayout.LayoutParams(-2, -2))
         addView(next, LinearLayout.LayoutParams(dp(40), dp(40)))
     }
-    private val addButton = text(14f, Sumi.ON_ACCENT, weight = 600).apply {
-        gravity = Gravity.CENTER
-        minHeight = dp(44)
-        minWidth = dp(48)
-        setPadding(dp(16), 0, dp(16), 0)
+    private val addButton = text(14f, pal.onPrimary).apply {
+        Sumi.styleButton(this, pal, Sumi.Style.FILLED, padDp = 16)
         setOnClickListener { press() }
     }
 
@@ -164,9 +164,9 @@ class EntryPopup(
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(12), dp(18), dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(14).toFloat()
-                setColor(Color.argb(230, 0x15, 0x17, 0x1C))
-                setStroke(dp(1), Sumi.OUTLINE)
+                cornerRadius = dp(Sumi.M.toInt()).toFloat()
+                setColor(pal.surfaceContainerHigh)
+                setStroke(dp(1), pal.outlineVariant)
             }
             elevation = dp(8).toFloat()
             clipChildren = false // the pager's inset pill is nudged left so its glyphs line up with the headword
@@ -195,9 +195,9 @@ class EntryPopup(
         translationText.visibility = if (shown) View.VISIBLE else View.GONE
         when (t) {
             LineTranslation.Hidden -> translationText.text = ""
-            LineTranslation.Pending -> { translationText.text = "Translating…"; translationText.setTextColor(Sumi.META) }
-            is LineTranslation.Done -> { translationText.text = t.text; translationText.setTextColor(Color.parseColor("#C9D0DB")) }
-            is LineTranslation.Failed -> { translationText.text = t.reason; translationText.setTextColor(Sumi.META) }
+            LineTranslation.Pending -> { translationText.text = "Translating…"; translationText.setTextColor(pal.onSurfaceVariant) }
+            is LineTranslation.Done -> { translationText.text = t.text; translationText.setTextColor(pal.onSurface) }
+            is LineTranslation.Failed -> { translationText.text = t.reason; translationText.setTextColor(pal.onSurfaceVariant) }
         }
         translationText.contentDescription = if (t is LineTranslation.Done) "Line translation: ${t.text}" else null
     }
@@ -239,7 +239,7 @@ class EntryPopup(
         val e = r.entry
         val g = glossarySenses(e.glossaryJson)
 
-        headword.set(furiganaSegments(e.expression, e.reading), 22f * metrics.scaledDensity, Sumi.TEXT, Sumi.SECONDARY)
+        headword.set(furiganaSegments(e.expression, e.reading), 22f * metrics.scaledDensity, pal.onSurface, pal.onSurfaceVariant)
 
         meta.removeAllViews()
         // Pager first (left), then one badge per frequency dictionary: label and value(s), no bar.
@@ -248,16 +248,16 @@ class EntryPopup(
             meta.addView(freqGroup(name.replace(Regex("v\\d.*$"), ""), value))
         }
         if (g.partsOfSpeech.isNotEmpty()) {
-            meta.addView(text(11f, Sumi.SECONDARY).apply { text = g.partsOfSpeech.joinToString(" ") })
+            meta.addView(text(11f, pal.onSurfaceVariant).apply { text = g.partsOfSpeech.joinToString(" ") })
         }
         if (r.reasons.isNotEmpty()) {
-            meta.addView(text(11f, Sumi.SECONDARY).apply { text = r.reasons.joinToString(" ← ") })
+            meta.addView(text(11f, pal.onSurfaceVariant).apply { text = r.reasons.joinToString(" ← ") })
         }
 
         glossary.removeAllViews()
         if (results.map { it.entry.dictionary }.distinct().size > 1) {
             glossary.addView(
-                text(11f, Sumi.SECONDARY).apply { text = e.dictionary.substringBefore(" [").removeSuffix(".org") },
+                text(11f, pal.onSurfaceVariant).apply { text = e.dictionary.substringBefore(" [").removeSuffix(".org") },
                 LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(3) },
             )
         }
@@ -266,18 +266,18 @@ class EntryPopup(
             if (s.tags.isNotEmpty()) {
                 val start = sb.length
                 sb.append(s.tags.joinToString(" ")).append("  ")
-                sb.setSpan(android.text.style.ForegroundColorSpan(Sumi.SECONDARY), start, sb.length, 0)
+                sb.setSpan(android.text.style.ForegroundColorSpan(pal.onSurfaceVariant), start, sb.length, 0)
                 sb.setSpan(android.text.style.RelativeSizeSpan(0.8f), start, sb.length, 0)
             }
             sb.append(s.glosses.joinToString("; "))
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(
-                    text(15f, Sumi.SECONDARY).apply { this.text = "${i + 1}."; setLineSpacing(0f, 1.0f) },
+                    text(15f, pal.onSurfaceVariant).apply { this.text = "${i + 1}."; setLineSpacing(0f, 1.0f) },
                     LinearLayout.LayoutParams(dp(24), -2),
                 )
                 addView(
-                    text(15f, Color.parseColor("#DDE2EA")).apply { this.text = sb; setLineSpacing(0f, 1.0f) },
+                    text(15f, pal.onSurface).apply { this.text = sb; setLineSpacing(0f, 1.0f) },
                     LinearLayout.LayoutParams(0, -2, 1f),
                 )
             }
@@ -289,27 +289,21 @@ class EntryPopup(
 
     private fun bindAdd() {
         val look = when (state) {
-            AddState.CHECKING -> AddLook("…", Sumi.CONTROL, 0, Sumi.SECONDARY)
-            AddState.READY -> AddLook("Add", Sumi.ACCENT, 0, Sumi.ON_ACCENT)
-            AddState.ADDING -> AddLook("Adding", Sumi.CONTROL, 0, Sumi.SECONDARY)
-            AddState.DUPLICATE -> AddLook("In Anki", Color.TRANSPARENT, Sumi.OUTLINE_STRONG, Sumi.TEXT)
-            AddState.ADDED -> AddLook("Added", Color.TRANSPARENT, Sumi.OUTLINE_STRONG, Sumi.POSITIVE)
-            AddState.UNAVAILABLE -> AddLook("!", Color.TRANSPARENT, 0, Sumi.META)
+            AddState.CHECKING -> AddLook("…", Sumi.Style.TONAL, null)
+            AddState.READY -> AddLook("Add", Sumi.Style.FILLED, null)
+            AddState.ADDING -> AddLook("Adding", Sumi.Style.TONAL, null)
+            AddState.DUPLICATE -> AddLook("In Anki", Sumi.Style.OUTLINED, pal.onSurface)
+            AddState.ADDED -> AddLook("Added", Sumi.Style.OUTLINED, pal.tertiary)
+            AddState.UNAVAILABLE -> AddLook("!", Sumi.Style.TEXT, pal.onSurfaceVariant)
         }
         addButton.text = look.label
-        addButton.setTextColor(look.color)
-        addButton.typeface = if (state == AddState.READY) semibold else regular
+        Sumi.styleButton(addButton, pal, look.style, padDp = 16, labelColor = look.color)
         addButton.isEnabled = state == AddState.READY
-        addButton.background = GradientDrawable().apply {
-            cornerRadius = dp(10).toFloat()
-            setColor(look.fill)
-            if (look.stroke != 0) setStroke(dp(1), look.stroke)
-        }
         status.text = if (state == AddState.UNAVAILABLE) unavailable ?: "Anki unavailable" else ""
         status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    private class AddLook(val label: String, val fill: Int, val stroke: Int, val color: Int)
+    private class AddLook(val label: String, val style: Sumi.Style, val color: Int?)
 
     private fun text(sp: Float, color: Int, weight: Int = 400) = TextView(context).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
@@ -321,9 +315,9 @@ class EntryPopup(
         LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(11f, Sumi.SECONDARY).apply { text = name })
+            addView(text(11f, pal.onSurfaceVariant).apply { text = name })
             addView(
-                text(11f, Sumi.TEXT).apply { text = ranks },
+                text(11f, pal.onSurface).apply { text = ranks },
                 LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(5) },
             )
         }
@@ -332,11 +326,11 @@ class EntryPopup(
     private fun stepButton(label: String, onClick: () -> Unit) = TextView(context).apply {
         text = label
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        setTextColor(Sumi.TEXT)
+        setTextColor(pal.onSurface)
         typeface = regular
         gravity = Gravity.CENTER
         background = android.graphics.drawable.InsetDrawable(
-            GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(Sumi.CONTROL) }, dp(5),
+            GradientDrawable().apply { cornerRadius = dp(Sumi.S.toInt()).toFloat(); setColor(pal.surfaceContainerHighest) }, dp(5),
         )
         setOnClickListener { onClick() }
     }

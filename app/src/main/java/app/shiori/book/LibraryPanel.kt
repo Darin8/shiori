@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,7 +94,7 @@ fun LibraryPanel(
         }
     }
 
-    Column(modifier.background(SumiC.panel, RoundedCornerShape(14.dp)).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)) {
+    Column(modifier.background(SumiC.panel, MaterialTheme.shapes.medium).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)) {
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Books", style = SumiC.style(17.sp, weight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
             SumiButton(if (busy) "Importing…" else "Import", style = SumiStyle.FILLED, enabled = !busy, padding = 16.dp) {
@@ -144,7 +144,7 @@ private fun BookCard(b: BookRecord, library: () -> Library, armed: Boolean, onOp
             } catch (e: Exception) { null }
         }
     }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = MaterialTheme.shapes.small
     Column {
         Box(
             Modifier
@@ -179,11 +179,11 @@ private fun BookCard(b: BookRecord, library: () -> Library, armed: Boolean, onOp
                 if (meta.isNotEmpty()) Text(meta.joinToString(" · "), style = SumiC.style(11.sp, SumiC.meta), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (armed) {
-                SumiButton("Delete?", style = SumiStyle.ACCENT_OUTLINE, visible = 30.dp, fontSize = 12.sp, padding = 6.dp, onClick = onDelete)
+                SumiButton("Delete?", style = SumiStyle.OUTLINED, danger = true, visible = 32.dp, fontSize = 12.sp, padding = 8.dp, onClick = onDelete)
             } else {
                 SumiButton(
                     "✕", modifier = Modifier.semantics { contentDescription = "Delete ${b.title}" },
-                    style = SumiStyle.GHOST, visible = 30.dp, fontSize = 12.sp, padding = 0.dp, color = SumiC.faint, onClick = onDelete,
+                    style = SumiStyle.TEXT, visible = 32.dp, fontSize = 12.sp, padding = 0.dp, color = SumiC.secondary, onClick = onDelete,
                 )
             }
         }

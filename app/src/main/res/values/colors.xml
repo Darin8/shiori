@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sumi.LIGHT.surface; res/values-night has Sumi.DARK.surface. TokensTest keeps them in step. -->
+    <color name="sumi_surface">#F8F9FC</color>
+</resources>
