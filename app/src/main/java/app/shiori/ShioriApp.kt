@@ -13,6 +13,7 @@ import app.shiori.hotkey.HotkeyService
 import app.shiori.ocr.defaultOcrEngine
 import app.shiori.translate.ContextRing
 import app.shiori.translate.LanguagePair
+import app.shiori.translate.ModelCleanup
 import app.shiori.translate.TranslationRequest
 import app.shiori.translate.TranslationResult
 import app.shiori.translate.TranslationService
@@ -34,8 +35,6 @@ class ShioriApp : Application() {
     @Volatile var translationSettings: TranslationSettings = TranslationSettings()
         private set
     val translation by lazy { TranslationService(translationSettings.engines(this)) }
-    /** Offline translation models: downloads, progress, deletes. */
-    val offlineModels by lazy { app.shiori.translate.OfflineModels(this) }
 
     // Held as a field: SharedPreferences keeps listeners weakly.
     private val translationPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -49,6 +48,11 @@ class ShioriApp : Application() {
         super.onCreate()
         translationSettings = TranslationSettings.load(prefs)
         prefs.registerOnSharedPreferenceChangeListener(translationPrefsListener)
+        // The on-device translation models are gone; free the space they took (once, off the main thread).
+        Thread {
+            val freed = ModelCleanup.deleteDownloadedModels(noBackupFilesDir)
+            if (freed > 0) android.util.Log.i("Shiori", "Deleted old translation models, freed ${freed / 1_000_000} MB")
+        }.start()
     }
 
     private fun reloadTranslation() {

@@ -1,8 +1,7 @@
 package app.shiori.translate
 
 /**
- * LLM runtime: an OpenAI-compatible server today, on-device MNN-LLM (as in
- * PlayTranslate) later. Implementations apply the model's chat template.
+ * LLM runtime: an OpenAI-compatible server. Implementations apply the model's chat template.
  */
 interface LlmBackend {
     val isLoaded: Boolean
@@ -33,7 +32,7 @@ class LlmTranslator(
     private val languages: Set<String>,
     private val style: PromptStyle = PromptStyle.GENERAL,
     private val params: GenerationParams = GenerationParams(),
-    override val kind: EngineKind = EngineKind.LOCAL_LLM,
+    override val kind: EngineKind = EngineKind.SERVER,
 ) : Translator {
     override fun isAvailable() = backend.isLoaded
     override fun supports(pair: LanguagePair) = pair.source in languages && pair.target in languages && pair.source != pair.target

@@ -39,10 +39,8 @@ body.horizontal #content { writing-mode: horizontal-tb; max-width: 46em; margin:
 #content svg { margin: auto; }
 #content a { color: inherit !important; }
 #content a[data-href] { opacity: 0.8; }
-#content { -webkit-user-select: text; user-select: text; }
-#content rt, #content rp, #content ruby > rt { -webkit-user-select: none; user-select: none; }
-#content ::selection { background: var(--hl); color: inherit; }
-#content rt::selection, #content rp::selection { background: transparent; }
+/* No native selection: sentences are picked by the page (see "picking sentences" in reader.js). */
+#content, #content rt, #content rp, #content ruby > rt { -webkit-user-select: none; user-select: none; }
 #content .ttu-img-parent { display: flex; justify-content: center; }
 #content p { text-indent: var(--book-content-text-intendation, 0rem); }
 #content svg, #content img { max-width: calc(100vw - 2 * var(--margin)); max-height: calc(100vh - 2 * var(--margin)); }
@@ -50,6 +48,7 @@ body.horizontal #content { writing-mode: horizontal-tb; max-width: 46em; margin:
 body.vertical #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-right: 10px !important; }
 body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-top: 10px !important; }
 ::highlight(shiori-lookup) { background-color: var(--hl); }
+::highlight(shiori-pick) { background-color: var(--hl); }
 
 #content .ttu-chapter-error::before { content: attr(data-note); font: 13px var(--sans-stack); color: var(--meta); }
 
@@ -57,6 +56,15 @@ body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-
 #counter { position: fixed; z-index: 5; pointer-events: none; font: 12px var(--sans-stack); color: var(--meta);
   font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
   right: max(10px, env(safe-area-inset-right)); bottom: max(4px, env(safe-area-inset-bottom)); }
+
+/* Pick mode: a small bar above the character counter. */
+#pickbar { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--panel); border: 1px solid var(--outline); border-radius: 12px;
+  padding: 4px 6px 4px 14px; font-family: var(--sans-stack); color: var(--text);
+  bottom: calc(max(4px, env(safe-area-inset-bottom)) + 26px); }
+#pick-count { font-size: 13px; color: var(--meta); min-width: 76px; white-space: nowrap; }
+#pickbar button { height: 36px; border-color: var(--outline); }
+#pick-close { min-width: 36px; padding: 0 8px; border-color: transparent; }
 
 /* Chrome around the page */
 .bar { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 4px;

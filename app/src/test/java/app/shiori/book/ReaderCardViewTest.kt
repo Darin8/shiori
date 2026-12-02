@@ -4,7 +4,6 @@ import android.view.View
 import android.view.View.MeasureSpec
 import androidx.test.core.app.ApplicationProvider
 import app.shiori.overlay.popupWidth
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,15 +32,8 @@ class ReaderCardViewTest {
         assertTrue("height ${v.measuredHeight}", v.measuredHeight in 1..(120 * metrics.density).toInt())
     }
 
-    @Test fun translationCardIsExactlyThePopupWidth() {
-        val v = TranslationCard(context, "吾輩は猫である。", noModel = true).view
-        measure(v)
-        assertEquals(popupW, v.measuredWidth)
-    }
-
     @Test fun onlyNotesLetTheClosingTapThrough() {
         assertFalse(swallowsClosingTap(CardKind.Note))
         assertTrue(swallowsClosingTap(CardKind.Popup))
-        assertTrue(swallowsClosingTap(CardKind.Translation))
     }
 }

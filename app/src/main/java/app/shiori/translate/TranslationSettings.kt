@@ -2,16 +2,13 @@ package app.shiori.translate
 
 import android.content.Context
 import android.content.SharedPreferences
-import app.shiori.translate.bergamot.BergamotEngine
-import app.shiori.translate.mnn.GemmaE2BEngine
-import app.shiori.translate.mnn.HyMt2Engine
 
 /**
  * What the user set up for sentence translation. Stored in the app's main prefs under `translate.*` keys.
  *
- * Everything on the phone comes first and needs only a model download: Gemma 4 E2B (an on-device LLM, the most
- * accurate and the slowest, 2.9 GB) when downloaded, then Hy-MT2 (1 GB), then Firefox Translations. An OpenAI-compatible server (llama.cpp, LM Studio or Ollama
- * on a PC, or a hosted API) is optional and only used when set up and nothing on the phone can translate.
+ * Translation inside Shiori (under a definition, and in games) needs an OpenAI-compatible server (llama.cpp, LM Studio or
+ * Ollama on a PC, or a hosted API). In the reader, the sentence bar's Translate hands the text to the phone's own
+ * translator app instead, and does not use these settings.
  */
 data class TranslationSettings(
     /** Show the line's translation under the dictionary entry in the popup. */
@@ -23,13 +20,8 @@ data class TranslationSettings(
 ) {
     val serverConfigured: Boolean get() = serverUrl.isNotBlank() && serverModel.isNotBlank()
 
-    /** Engines in preference order. Each one reports for itself whether it can run a pair right now. */
+    /** The engines to use: the server when it is set up, otherwise none. */
     fun engines(context: Context): List<Translator> = buildList {
-        // The LLMs only run once the user has downloaded them; when they have, they are the better translators,
-        // Gemma 4 E2B first (2.9 GB, needs 6 GB of RAM), then Hy-MT2 (1 GB).
-        add(GemmaE2BEngine.create(context))
-        add(HyMt2Engine.create(context))
-        add(BergamotEngine.create(context))
         if (serverConfigured) {
             add(
                 LlmTranslator(
