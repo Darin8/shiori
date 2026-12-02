@@ -53,7 +53,7 @@ class ReaderCard(private val context: Context, fixedWidth: Boolean) {
     private val metrics = context.resources.displayMetrics
     private val density = metrics.density
     private fun dp(v: Int) = (v * density).toInt()
-    private val width = popupWidth(metrics.widthPixels, density)
+    private val cardWidth = popupWidth(metrics.widthPixels, density)
     private val regular = Sumi.font(context, 400)
     private val semibold = Sumi.font(context, 600)
 
@@ -70,9 +70,10 @@ class ReaderCard(private val context: Context, fixedWidth: Boolean) {
 
     /** Card plus transparent padding for its shadow, like the popup window. */
     val view: View = object : LinearLayout(context) {
+        // Not named `width`: inside a View that is View.getWidth(), 0 until the first layout.
         override fun onMeasure(w: Int, h: Int) {
-            val spec = if (fixedWidth) MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY)
-            else MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST)
+            val spec = if (fixedWidth) MeasureSpec.makeMeasureSpec(cardWidth, MeasureSpec.EXACTLY)
+            else MeasureSpec.makeMeasureSpec(cardWidth, MeasureSpec.AT_MOST)
             super.onMeasure(spec, h)
         }
     }.apply {
@@ -160,3 +161,12 @@ class TranslationCard(private val context: Context, source: String, noModel: Boo
         copy?.text = "Copied"
     }
 }
+
+/** What popupHost currently shows. */
+enum class CardKind { Popup, Note, Translation }
+
+/**
+ * Whether a touch outside the card is eaten (the card closes and the page never sees the gesture). A note is only
+ * information, so a tap that closes it goes through to the page as a normal tap.
+ */
+fun swallowsClosingTap(kind: CardKind) = kind != CardKind.Note
