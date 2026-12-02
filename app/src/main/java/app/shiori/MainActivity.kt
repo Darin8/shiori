@@ -65,6 +65,7 @@ import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
 import app.shiori.translate.OfflineModels
+import app.shiori.translate.mnn.GemmaE2BEngine
 import app.shiori.translate.mnn.HyMt2Engine
 import app.shiori.ui.Hairline
 import app.shiori.ui.SettingRow
@@ -341,7 +342,8 @@ class MainActivity : ComponentActivity() {
                 val states by app.offlineModels.states.collectAsState()
                 val onPhone = offlineModelsUi(s.translation.targetLanguage, states).let { m ->
                     (m.supported && m.needed.isNotEmpty() && m.needed.all { states[it] == OfflineModels.State.Installed }) ||
-                        (m.llmSupported && m.llmState == OfflineModels.State.Installed)
+                        (m.llmSupported && m.llmState == OfflineModels.State.Installed) ||
+                        (m.gemmaSupported && m.gemmaState == OfflineModels.State.Installed)
                 }
                 val ready = onPhone || s.translation.serverConfigured
                 SettingRow("Translate lines", summary = translationSummary(s.translation, onPhone)) {
@@ -459,7 +461,7 @@ class MainActivity : ComponentActivity() {
         val needed = models.directionsFor(target)
         return OfflineModelsUi(
             needed = needed,
-            otherInstalled = states.filter { (d, st) -> d !in needed && d != HyMt2Engine.KEY && st != OfflineModels.State.NotInstalled }.keys.sorted(),
+            otherInstalled = states.filter { (d, st) -> d !in needed && d != HyMt2Engine.KEY && d != GemmaE2BEngine.KEY && st != OfflineModels.State.NotInstalled }.keys.sorted(),
             states = states,
             sizes = states.keys.associateWith { models.size(it) },
             supported = models.supported,
@@ -467,6 +469,9 @@ class MainActivity : ComponentActivity() {
             llmSize = models.size(HyMt2Engine.KEY),
             llmSupported = models.llmSupported,
             totalRam = models.totalRam,
+            gemmaState = states[GemmaE2BEngine.KEY] ?: OfflineModels.State.NotInstalled,
+            gemmaSize = models.size(GemmaE2BEngine.KEY),
+            gemmaSupported = models.gemmaSupported,
         )
     }
 

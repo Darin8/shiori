@@ -36,6 +36,7 @@ import androidx.compose.ui.window.DialogProperties
 import app.shiori.translate.TranslationSettings
 import app.shiori.translate.OfflineModels
 import app.shiori.translate.OfflineModels.State
+import app.shiori.translate.mnn.GemmaE2BEngine
 import app.shiori.translate.mnn.HyMt2Engine
 import app.shiori.ui.SumiButton
 import app.shiori.ui.SumiC
@@ -78,8 +79,13 @@ data class OfflineModelsUi(
     val llmSize: Long = 0,
     /** False when this device can't run Hy-MT2 (not ARM, or too little RAM). */
     val llmSupported: Boolean = true,
-    /** Total RAM in bytes, shown when the device is too small for Hy-MT2. */
+    /** Total RAM in bytes, shown when the device is too small for Hy-MT2 or Gemma. */
     val totalRam: Long = 0,
+    /** State of the optional Gemma 4 E2B language model. */
+    val gemmaState: State = State.NotInstalled,
+    val gemmaSize: Long = 0,
+    /** False when this device can't run Gemma 4 E2B (not ARM, or too little RAM). */
+    val gemmaSupported: Boolean = true,
 )
 
 /**
@@ -114,7 +120,7 @@ fun TranslationDialog(
 
     val m = models(target)
     val ready = (m.supported && m.needed.isNotEmpty() && m.needed.all { m.states[it] == State.Installed }) ||
-        (m.llmSupported && m.llmState == State.Installed)
+        (m.llmSupported && m.llmState == State.Installed) || (m.gemmaSupported && m.gemmaState == State.Installed)
     val serverSet = url.isNotBlank() && model.isNotBlank()
 
     Dialog(onDismissRequest = { onSave(current()); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -168,8 +174,33 @@ fun TranslationDialog(
                 style = SumiC.style(11.sp, SumiC.faint),
             )
 
-            // Hy-MT2: an optional bigger model. Where the device can't run it, still list it if it is on disk.
+            // Gemma 4 E2B and Hy-MT2: optional bigger models. Where the device can't run one, still list it if it is on disk.
             Text("Higher quality (optional)", style = SumiC.style(14.sp, weight = FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
+            if (m.gemmaSupported || m.gemmaState == State.Installed) {
+                ModelRow(
+                    GemmaE2BEngine.KEY, m.gemmaState, m.gemmaSize, onDownload, onCancel, onDelete,
+                    title = "Gemma 4 E2B (Google)",
+                    notInstalled = "${OfflineModels.size(m.gemmaSize)} · most accurate, slowest",
+                    canDownload = m.gemmaSupported,
+                )
+            }
+            if (m.gemmaSupported) {
+                Text(
+                    "The most accurate, and the slowest. Used first once downloaded, and when you read a book it " +
+                        "also uses the text before the sentence. Needs 6 GB of RAM.",
+                    style = SumiC.style(12.sp, SumiC.meta),
+                )
+            } else {
+                Text(
+                    "This device can't run it: it needs an ARM processor and 6 GB of RAM (this one has " +
+                        "${"%.1f".format(java.util.Locale.US, m.totalRam / 1_000_000_000.0)} GB).",
+                    style = SumiC.style(12.sp, SumiC.accent),
+                )
+            }
+            Text(
+                "Gemma 4 E2B by Google (Apache-2.0), MNN conversion by the MNN team, downloaded from Hugging Face.",
+                style = SumiC.style(11.sp, SumiC.faint),
+            )
             if (m.llmSupported || m.llmState == State.Installed) {
                 ModelRow(
                     HyMt2Engine.KEY, m.llmState, m.llmSize, onDownload, onCancel, onDelete,
