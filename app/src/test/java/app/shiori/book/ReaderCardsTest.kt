@@ -27,11 +27,4 @@ class ReaderCardsTest {
         assertFalse(s.end())
         assertTrue(s.consumes(true))
     }
-
-    @Test fun translateGoesFirstAndNeverNegative() {
-        assertEquals(0, translateOrder(emptyList()))
-        assertEquals(0, translateOrder(listOf(0, 0, 5)))
-        assertEquals(4, translateOrder(listOf(5, 9)))
-        assertEquals(0, translateOrder(listOf(-3, 1)))
-    }
 }

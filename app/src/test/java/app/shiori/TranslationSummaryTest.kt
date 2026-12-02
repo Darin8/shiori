@@ -8,16 +8,15 @@ class TranslationSummaryTest {
     private val none = TranslationSettings()
     private val server = TranslationSettings(serverUrl = "http://pc:8080", serverModel = "qwen3-4b")
 
-    @Test fun phoneModelIsTheNormalPath() {
-        assertEquals("Off · no model downloaded yet", translationSummary(none, onPhone = false))
-        assertEquals("On this phone → English", translationSummary(none, onPhone = true))
-        assertEquals("On this phone → German", translationSummary(none.copy(targetLanguage = "de"), onPhone = true))
-        assertEquals("Off", translationSummary(none.copy(showInPopup = false), onPhone = true))
+    @Test fun offUntilAServerIsSetUp() {
+        assertEquals("Off · no server set up", translationSummary(none))
+        assertEquals("Off · no server set up", translationSummary(none.copy(showInPopup = false)))
     }
 
-    @Test fun serverOnlyShowsWhenItIsWhatRuns() {
-        assertEquals("On this phone → English", translationSummary(server, onPhone = true))
-        assertEquals("qwen3-4b → English", translationSummary(server, onPhone = false))
+    @Test fun serverShowsModelAndTarget() {
+        assertEquals("qwen3-4b → English", translationSummary(server))
+        assertEquals("qwen3-4b → German", translationSummary(server.copy(targetLanguage = "de")))
+        assertEquals("Off", translationSummary(server.copy(showInPopup = false)))
     }
 
     @Test fun directionLabels() {

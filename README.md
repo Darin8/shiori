@@ -30,7 +30,7 @@
 - Per-game OCR regions you draw, move and resize.
 - Works with Yomitan dictionaries: term dictionaries such as Jitendex and JMdict, and frequency lists such as JPDB.
 - OCR runs on the device (Meiki OCR, with ML Kit as fallback). Nothing leaves your device.
-- Optional translation on the phone: the popup shows a translation of the dialogue box you tapped in.
+- Optional translation inside Shiori through an OpenAI-compatible server: the popup shows a translation of the dialogue box you tapped in.
 
 ## Getting started
 
@@ -47,13 +47,11 @@
 - Cards use the JP Mining Note type and go to the Default deck.
 - The button reads **In Anki** when the word already has a card, so you don't add it twice.
 
-## Translating lines
+## Translating
 
-Tap **Set up** next to **Translate lines**, pick the language to translate into and tap **Download**. Translation runs on the phone with Firefox Translations models (Mozilla), downloaded from Mozilla's servers: about 55 MB for Japanese → English. Other languages go through English, so they need a second model of 35-50 MB. After that it works offline and nothing is sent anywhere.
+In the reader, long-press a sentence to pick it, tap more sentences to add them, then tap **Translate** in the bar at the bottom. That opens the phone's own translator (Samsung's, or Google Translate if that is what you have) with the picked text. **Copy** puts the text on the clipboard.
 
-The popup then shows a translation of the whole text block you tapped in (the dialogue box or speech bubble, grouped the way PlayTranslate does it), or of the sentence you tapped in a book.
-
-The on-phone model needs an ARM device (most Android phones and handhelds). Under **Advanced** you can also add an OpenAI-compatible server, such as llama-server, LM Studio or Ollama on a PC, or a hosted API. It is optional and only used when the phone's model can't translate. You can also download two larger models that run on the phone and are used instead of Firefox Translations once downloaded: Gemma 4 E2B, from Google (about 2.9 GB, needs 6 GB of RAM), the most accurate and the slowest, which also reads the text before a sentence when you read a book; and Hy-MT2 1.8B, from Tencent (about 1 GB, needs 5 GB of RAM), which sounds more natural than Firefox Translations but is slower. Gemma is tried first, then Hy-MT2.
+Inside Shiori, translation needs an optional OpenAI-compatible server, such as llama-server, LM Studio or Ollama on a PC, or a hosted API. Tap **Set up** next to **Translate lines**, pick the language to translate into and enter the server's address and model name. The popup then shows a translation of the whole text block you tapped in a game (the dialogue box or speech bubble, grouped the way PlayTranslate does it), or of the sentence you tapped in a book. Without a server, the popup shows no translation.
 
 ## Building
 

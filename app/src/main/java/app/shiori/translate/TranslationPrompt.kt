@@ -1,7 +1,7 @@
 package app.shiori.translate
 
 enum class PromptStyle {
-    /** Instruction-tuned general models (Qwen, Gemma): system prompt + context + glossary. */
+    /** Instruction-tuned general models (Qwen and the like): system prompt + context + glossary. */
     GENERAL,
     /** Dedicated MT models (Hunyuan-MT / Hy-MT) trained on a fixed single-turn template. */
     MT_MODEL,

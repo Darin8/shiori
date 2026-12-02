@@ -1,18 +1,14 @@
 package app.shiori.book
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.shiori.overlay.EntryPopup
-import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.popupWidth
 import app.shiori.ui.Sumi
 
@@ -42,11 +38,10 @@ fun noMatchMessage(paragraph: String, index: Int, max: Int = 6): String {
 }
 
 const val NO_DICTIONARY_MESSAGE = "No dictionary yet. Import one under Dictionaries on the main screen."
-const val NO_TRANSLATION_MODEL_MESSAGE = "No translation model yet. Download one in Settings → Translate lines on the main screen."
 
 /**
  * A small card in the dictionary popup's look (panel colour, outline, 14dp corners, Plex Sans JP): used for the reader's
- * notes and for the translation of a selection. [fixedWidth] gives it the popup's width, otherwise it wraps its text
+ * notes. [fixedWidth] gives it the popup's width, otherwise it wraps its text
  * up to that width.
  */
 class ReaderCard(private val context: Context, fixedWidth: Boolean) {
@@ -119,51 +114,8 @@ class ReaderCard(private val context: Context, fixedWidth: Boolean) {
     }
 }
 
-/** The translation of a selected passage: the Japanese (4 lines at most), then the translation or why there is none. */
-class TranslationCard(private val context: Context, source: String, noModel: Boolean) {
-    private val card = ReaderCard(context, true)
-    val view: View get() = card.view
-
-    private var translation: String? = null
-    private val line: TextView?
-    private val copy: TextView?
-
-    init {
-        if (noModel) {
-            card.text(14f, Color.parseColor("#C9D0DB")).apply { text = NO_TRANSLATION_MODEL_MESSAGE; setLineSpacing(0f, 1.1f) }
-            line = null
-            copy = null
-        } else {
-            card.text(15f, Sumi.TEXT).apply { text = source; maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.1f) }
-            card.rule()
-            line = card.text(14f, Sumi.META, topDp = 8).apply { setLineSpacing(0f, 1.1f) }
-            copy = card.button("Copy") { copyTranslation() }.apply { visibility = View.GONE }
-            set(LineTranslation.Pending)
-        }
-    }
-
-    fun set(t: LineTranslation) {
-        val l = line ?: return
-        when (t) {
-            LineTranslation.Hidden -> l.text = ""
-            LineTranslation.Pending -> { l.text = "Translating…"; l.setTextColor(Sumi.META) }
-            is LineTranslation.Done -> { l.text = t.text; l.setTextColor(Color.parseColor("#C9D0DB")); translation = t.text }
-            is LineTranslation.Failed -> { l.text = t.reason; l.setTextColor(Sumi.META) }
-        }
-        copy?.visibility = if (t is LineTranslation.Done) View.VISIBLE else View.GONE
-        copy?.text = "Copy"
-    }
-
-    private fun copyTranslation() {
-        val t = translation ?: return
-        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-            .setPrimaryClip(ClipData.newPlainText("Translation", t))
-        copy?.text = "Copied"
-    }
-}
-
 /** What popupHost currently shows. */
-enum class CardKind { Popup, Note, Translation }
+enum class CardKind { Popup, Note }
 
 /**
  * Whether a touch outside the card is eaten (the card closes and the page never sees the gesture). A note is only

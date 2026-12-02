@@ -1,7 +1,8 @@
 /*
  * Shiori reader. The app serves the book at BOOK_BASE and this page from assets; it calls Reader.init(...) once and
  * Reader.next()/prev()/highlight()/clearHighlight() afterwards. Everything the app needs back goes through
- * window.ShioriBridge (an @JavascriptInterface): ready, tap, progress (= save bookmark), saveSettings, close, bars.
+ * window.ShioriBridge (an @JavascriptInterface): ready, tap, progress (= save bookmark), saveSettings, close, bars,
+ * picking, haptic, translateWith, copyText.
  *
  * The whole book is one continuous scroll, like ッツ Ebook Reader: init fetches every spine item and appends them all to
  * #content, each in a <div class="ttu-chapter" data-chapter="i"> around ttsu's html/body wrappers. Swipes scroll freely
@@ -21,7 +22,8 @@
   'use strict';
 
   const bridge = window.ShioriBridge || {
-    ready() {}, tap() {}, progress() {}, pending() {}, saveSettings() {}, close() {}, bars() {},
+    ready() {}, tap() {}, progress() {}, pending() {}, saveSettings() {}, close() {}, bars() {}, haptic() {},
+    picking() {}, translateWith() {}, copyText() {},
   };
   const $ = (id) => document.getElementById(id);
   const viewport = $('viewport');
@@ -31,7 +33,7 @@
   const BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dd,dt,figcaption,section,article,body';
   const DROP = 'script,style,link,meta,iframe,object,embed,noscript,form,input,button,audio,video';
   const SHEETS = ['toc', 'settings'];
-  const CONTEXT_CHARS = 400; // book text before a tap or selection, sent to the app as translation context
+  const CONTEXT_CHARS = 400; // book text before a tap, sent to the app as translation context
 
   const state = {
     base: '', spine: [], toc: [], title: '',
@@ -499,8 +501,14 @@
 
   function onTap(e) {
     e.preventDefault();
+    if (longPressed) { longPressed = false; return; } // the release of a long press is not a tap
     if (sheetOpen()) return;
-    clearSelection();
+    if (picking()) {
+      // Pick mode: a tap on text toggles its sentence, a tap on blank space ends the mode. Never a lookup, bars or link.
+      const at = charAt(e.clientX, e.clientY);
+      if (at) togglePick(at); else endPick();
+      return;
+    }
     const link = e.target.closest && e.target.closest('a[data-href]');
     const hit = charAt(e.clientX, e.clientY);
     if (!hit) {
@@ -582,7 +590,7 @@
   /**
    * The book text before (node, offset), where node is a counted text node: at most CONTEXT_CHARS characters, without
    * furigana, '\n' between blocks, crossing paragraphs and chapters. Walks backwards and stops once it has enough,
-   * so it costs about CONTEXT_CHARS characters of text whatever the book's size. Only called on a tap or selection.
+   * so it costs about CONTEXT_CHARS characters of text whatever the book's size. Only called on a tap.
    */
   function textBefore(node, offset) {
     const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
@@ -619,8 +627,8 @@
     return pointAt(root, target);
   }
 
-  /** The sentence around (node, offset) as a Range, or null when that is not book text. */
-  function sentenceRange(node, offset) {
+  /** The sentence around (node, offset): {block, start, end, range} (ruby-free offsets in block), or null when that is not book text. */
+  function sentenceAt(node, offset) {
     if (node.nodeType !== Node.TEXT_NODE || !content.contains(node) || node.parentElement.closest('rt,rp')) return null;
     const root = blockOf(node);
     const index = offsetOf(root, node, offset);
@@ -629,98 +637,100 @@
     if (b <= a) return null;
     const s = startPoint(root, a), e = pointAt(root, b);
     if (!s || !e) return null;
-    const r = document.createRange();
-    r.setStart(s.node, s.offset);
-    r.setEnd(e.node, e.offset);
-    return r;
+    const range = document.createRange();
+    range.setStart(s.node, s.offset);
+    range.setEnd(e.node, e.offset);
+    return { block: root, start: a, end: b, range };
   }
 
-  /** Grows a word selection to the whole sentence around it (never shrinks it). */
-  function expandToSentence() {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
-    const cur = sel.getRangeAt(0);
-    const sr = sentenceRange(cur.startContainer, cur.startOffset);
-    if (!sr) return false;
-    const r = cur.cloneRange();
-    if (sr.compareBoundaryPoints(Range.START_TO_START, cur) < 0) r.setStart(sr.startContainer, sr.startOffset);
-    if (sr.compareBoundaryPoints(Range.END_TO_END, cur) > 0) r.setEnd(sr.endContainer, sr.endOffset);
-    sel.removeAllRanges();
-    sel.addRange(r);
+  // ── picking sentences ─────────────────────────────────────────────────────
+  //
+  // A long press picks the sentence under the finger and starts pick mode (no native selection: the page keeps
+  // user-select off and the app consumes the long click). While picking, a tap on book text toggles its sentence, a tap
+  // on blank space ends the mode, and a bar at the bottom offers Translate, Copy and ✕. The picks are painted with the
+  // CSS Custom Highlight API, so the text is never touched.
+
+  const LONG_PRESS_MS = 400;
+  const pick = { items: [], copyTimer: 0, on: false }; // items: [{block, start, end, range}] in document order
+  const picking = () => pick.items.length > 0;
+  const call = (name, ...args) => { if (bridge[name]) bridge[name](...args); };
+
+  const sameSentence = (a, b) => a.block === b.block && a.start === b.start;
+
+  /** The picked text: sentences in document order, without furigana; the same paragraph joined directly, others by a line break. */
+  function pickedText() {
+    let out = '', last = null;
+    for (const it of pick.items) {
+      if (last && it.block !== last) out += '\n';
+      last = it.block;
+      out += blockText(it.block).slice(it.start, it.end);
+    }
+    return out;
+  }
+
+  function renderPick() {
+    if (window.CSS && CSS.highlights) {
+      if (picking()) CSS.highlights.set('shiori-pick', new Highlight(...pick.items.map((it) => it.range)));
+      else CSS.highlights.delete('shiori-pick');
+    }
+    const n = pick.items.length;
+    if (pick.on !== (n > 0)) { pick.on = n > 0; call('picking', pick.on); }
+    $('pickbar').classList.toggle('hidden', !n);
+    if (!pick.copyTimer) $('pick-count').textContent = n === 1 ? '1 sentence' : n + ' sentences';
+  }
+
+  function endPick() {
+    pick.items = [];
+    clearTimeout(pick.copyTimer);
+    pick.copyTimer = 0;
+    renderPick();
+  }
+
+  /** Adds the sentence at [hit] to the picks, or removes it when it is already picked; the last removal ends pick mode. */
+  function togglePick(hit) {
+    const s = sentenceAt(hit.node, hit.offset);
+    if (!s) return;
+    const at = pick.items.findIndex((it) => sameSentence(it, s));
+    if (at >= 0) pick.items.splice(at, 1);
+    else {
+      pick.items.push(s);
+      pick.items.sort((a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range));
+    }
+    renderPick();
+  }
+
+  function startPick(hit) {
+    clearHighlight();
+    if (barsShown()) toggleBars(false);
+    const first = !picking();
+    togglePick(hit);
+    if (first && picking()) call('haptic');
+  }
+
+  // A still press of 400 ms on book text, or the contextmenu Android's WebView fires on a long press.
+  let press = null, longPressed = false;
+  const stopPress = () => { if (press) clearTimeout(press.timer); press = null; };
+  function longPress(x, y) {
+    const hit = charAt(x, y);
+    if (!hit) return false;
+    longPressed = true;
+    startPick(hit);
     return true;
   }
-
-  // A long press starts the selection; the first selection it makes is expanded once. Handle drags afterwards are the
-  // reader's own and are left alone. contextmenu (long press in Android WebView) or a still press of 400 ms+ arms it.
-  let pressAt = 0, pressMoved = false, armed = false, pressX = 0, pressY = 0;
   viewport.addEventListener('pointerdown', (e) => {
-    pressAt = Date.now(); pressMoved = false; armed = false; pressX = e.clientX; pressY = e.clientY;
+    stopPress();
+    longPressed = false;
+    if (e.button > 0 || sheetOpen()) return;
+    press = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { const p = press; press = null; if (p) longPress(p.x, p.y); }, LONG_PRESS_MS) };
   }, { passive: true });
   viewport.addEventListener('pointermove', (e) => {
-    if (Math.abs(e.clientX - pressX) > 10 || Math.abs(e.clientY - pressY) > 10) pressMoved = true;
+    if (press && (Math.abs(e.clientX - press.x) > 10 || Math.abs(e.clientY - press.y) > 10)) stopPress();
   }, { passive: true });
-  viewport.addEventListener('contextmenu', () => { armed = true; });
-  document.addEventListener('selectionchange', () => {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
-    if (!armed && !(pressAt && !pressMoved && Date.now() - pressAt >= 400)) return;
-    armed = false;
-    pressAt = 0;
-    expandToSentence();
+  for (const ev of ['pointerup', 'pointercancel']) viewport.addEventListener(ev, stopPress, { passive: true });
+  viewport.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (press && !longPressed && longPress(press.x, press.y)) stopPress();
   });
-
-  /** The selected book text without furigana; blocks are separated by a line break. '' when nothing is selected. */
-  function selectedText() {
-    const sel = window.getSelection();
-    if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
-    const r = sel.getRangeAt(0);
-    if (!content.contains(r.commonAncestorContainer)) return '';
-    const root = r.commonAncestorContainer.nodeType === Node.TEXT_NODE ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer;
-    let out = '', lastBlock = null;
-    for (const n of textNodes(root)) {
-      if (!r.intersectsNode(n)) continue;
-      const a = n === r.startContainer ? r.startOffset : 0;
-      const b = n === r.endContainer ? r.endOffset : n.data.length;
-      if (b <= a) continue;
-      const block = blockOf(n);
-      if (lastBlock && block !== lastBlock) out += '\n';
-      lastBlock = block;
-      out += n.data.slice(a, b);
-    }
-    return out.trim();
-  }
-
-  function clearSelection() {
-    const sel = window.getSelection();
-    if (sel && sel.rangeCount) sel.removeAllRanges();
-  }
-
-  /** The book text before the start of the selection (see textBefore); '' when it can't be placed. */
-  function selectionBefore() {
-    const r = window.getSelection().getRangeAt(0);
-    let node = r.startContainer, offset = r.startOffset;
-    if (node.nodeType !== Node.TEXT_NODE) {
-      // Element boundary: start at the first text node in the child it points at, and take nothing from that one.
-      const child = node.childNodes[offset];
-      if (!child) return '';
-      if (child.nodeType === Node.TEXT_NODE) { node = child; offset = 0; } else {
-        const w = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
-        const n = w.nextNode();
-        if (!n) return '';
-        node = n; offset = 0;
-      }
-    }
-    if (node.parentElement && node.parentElement.closest('rt,rp')) return '';
-    return textBefore(node, offset);
-  }
-
-  /** {text, before, left, top, right, bottom} (CSS px) of the selection, for the app's translation card. */
-  function selectionInfo() {
-    const text = selectedText();
-    if (!text) return JSON.stringify({ text: '' });
-    const b = window.getSelection().getRangeAt(0).getBoundingClientRect();
-    return JSON.stringify({ text, before: selectionBefore(), left: b.left, top: b.top, right: b.right, bottom: b.bottom });
-  }
 
   function followLink(href) {
     if (!href.startsWith(state.base)) return;
@@ -735,6 +745,7 @@
   const barsShown = () => !$('topbar').classList.contains('hidden');
   function toggleBars(show) {
     const on = show === undefined ? !barsShown() : show;
+    if (on && picking()) return; // the pick bar owns the bottom of the screen
     $('topbar').classList.toggle('hidden', !on);
     $('bottombar').classList.toggle('hidden', !on);
     if (on) $('back').focus({ preventScroll: true });
@@ -829,6 +840,14 @@
 
   const button = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
   button('back', () => bridge.close());
+  button('pick-translate', () => call('translateWith', pickedText()));
+  button('pick-copy', () => {
+    call('copyText', pickedText());
+    $('pick-count').textContent = 'Copied';
+    clearTimeout(pick.copyTimer);
+    pick.copyTimer = setTimeout(() => { pick.copyTimer = 0; renderPick(); }, 1200);
+  });
+  button('pick-close', endPick);
   button('toc-btn', showToc);
   /** Changes a setting, measuring the reading position BEFORE the change (the probe depends on the layout). */
   const change = (fn) => () => {
@@ -856,6 +875,7 @@
 
   // Keyboard (desktop testing; the app forwards gamepad keys as next/prev itself).
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && picking()) { endPick(); return; }
     if (barsShown() || sheetOpen()) {
       if (e.key === 'Escape') {
         if (sheetOpen()) SHEETS.forEach((id) => $(id).classList.add('hidden'));
@@ -905,10 +925,11 @@
       updateProgress();
       $('bookmark-btn').classList.add('set');
     },
-    next, prev, highlight, clearHighlight, flushAutoBookmark, selectedText, selectionInfo, clearSelection,
+    next, prev, highlight, clearHighlight, flushAutoBookmark,
     bookmark: () => bookmark(true),
-    /** Back / B: closes a sheet, then the bars; returns false when nothing was open. */
+    /** Back / B: ends pick mode, then closes a sheet, then the bars; returns false when nothing was open. */
     back() {
+      if (picking()) { endPick(); return true; }
       if (sheetOpen()) { SHEETS.forEach((id) => $(id).classList.add('hidden')); return true; }
       if (barsShown()) { toggleBars(false); return true; }
       return false;
@@ -916,7 +937,7 @@
     toggleBars: () => toggleBars(),
     goTo: (chapter, offset) => goToChapter(chapter, { offset }),
     // For tests.
-    _state: state, _firstVisibleOffset: firstVisibleOffset, _sentenceBounds: sentenceBounds, _expandToSentence: expandToSentence, _textOf: () => blockText(content),
+    _state: state, _firstVisibleOffset: firstVisibleOffset, _sentenceBounds: sentenceBounds, _pickedText: pickedText, _textOf: () => blockText(content),
   };
   bridge.ready();
 })();

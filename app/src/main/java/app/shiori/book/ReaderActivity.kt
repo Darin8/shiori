@@ -11,14 +11,14 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.ActionMode
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
-import android.view.Menu
-import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -36,9 +36,6 @@ import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.placePopup
 import app.shiori.ui.Sumi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.floatOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -74,12 +71,13 @@ class ReaderActivity : Activity() {
     private lateinit var popupHost: FrameLayout
 
     private var popup: EntryPopup? = null
-    /** Whatever card popupHost shows (dictionary popup, note or translation card), for hit-testing; null when none. */
+    /** Whatever card popupHost shows (dictionary popup or note), for hit-testing; null when none. */
     private var card: View? = null
     private var cardKind = CardKind.Popup
     private val swallow = TouchSwallow()
     private var tapSeq = 0
-    private var barsShown = false
+    @Volatile private var barsShown = false
+    @Volatile private var picking = false
     private var vertical = true
     @Volatile private var targetCache: AnkiTarget? = null
 
@@ -102,7 +100,7 @@ class ReaderActivity : Activity() {
         vertical = readerSettings().let { (it["vertical"] as? JsonPrimitive)?.content != "false" }
 
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Sumi.INK))
-        web = ReaderWebView(this) { mode -> translateSelection(mode) }.apply {
+        web = WebView(this).apply {
             setBackgroundColor(Sumi.INK)
             settings.javaScriptEnabled = true
             settings.allowFileAccess = false
@@ -111,6 +109,10 @@ class ReaderActivity : Activity() {
             settings.setSupportZoom(false)
             settings.textZoom = 100
             isFocusable = true
+            // Pick mode is the page's own: no native selection, handles or toolbar. The long press only reaches the page.
+            isLongClickable = true
+            setOnLongClickListener { true }
+            isHapticFeedbackEnabled = true
             webViewClient = Client()
             addJavascriptInterface(Bridge(), "ShioriBridge")
         }
@@ -178,6 +180,7 @@ class ReaderActivity : Activity() {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
         if (card != null && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B)) { closePopup(); return true }
+        if (picking && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B)) { js("Reader.back()"); return true }
         popup?.let { p -> if (p.onKey(k)) return true }
         if (k == KeyEvent.KEYCODE_BUTTON_Y || k == KeyEvent.KEYCODE_MENU) { js("Reader.toggleBars()"); return true }
         // With the bars open the D-pad moves between their buttons inside the page.
@@ -197,6 +200,20 @@ class ReaderActivity : Activity() {
         }
         js(if (forward) "Reader.next()" else "Reader.prev()")
         return true
+    }
+
+    // Predictive back (targetSdk 36): the back gesture sends neither onBackPressed nor KEYCODE_BACK. While a card, pick
+    // mode, a sheet or the bars are open a callback takes the gesture and closes them; otherwise it is unregistered and
+    // the system finishes the reader with its normal animation.
+    private val backCallback = OnBackInvokedCallback { if (card != null) closePopup() else js("Reader.back()") }
+    private var backRegistered = false
+
+    private fun updateBackCallback() {
+        val want = card != null || picking || barsShown
+        if (want == backRegistered) return
+        backRegistered = want
+        if (want) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
     }
 
     // ── page ↔ app ──────────────────────────────────────────────────────────
@@ -249,7 +266,19 @@ class ReaderActivity : Activity() {
             vertical = !json.contains("\"vertical\":false")
         }
 
-        @JavascriptInterface fun bars(shown: Boolean) { barsShown = shown }
+        @JavascriptInterface fun bars(shown: Boolean) { barsShown = shown; main.post { if (!isDestroyed) updateBackCallback() } }
+
+        /** Pick mode started or ended; Back ends it first. */
+        @JavascriptInterface fun picking(on: Boolean) { picking = on; main.post { if (!isDestroyed) updateBackCallback() } }
+
+        /** A short tick when pick mode starts. */
+        @JavascriptInterface fun haptic() { main.post { if (!isDestroyed) web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) } }
+
+        /** Translate in the pick bar: the phone's own translator gets the picked text. */
+        @JavascriptInterface fun translateWith(text: String) { main.post { if (!isDestroyed) this@ReaderActivity.translateWith(text) } }
+
+        /** Copy in the pick bar. */
+        @JavascriptInterface fun copyText(text: String) { main.post { if (!isDestroyed) copyToClipboard(this@ReaderActivity, text) } }
 
         @JavascriptInterface fun close() = main.post { finish() }
     }
@@ -301,6 +330,7 @@ class ReaderActivity : Activity() {
     /** Puts [v] in popupHost next to [word] (frame px) and keeps it placed while [current] holds. */
     private fun attachCard(v: View, kind: CardKind, word: Box, current: () -> Boolean) {
         card = v
+        updateBackCallback()
         cardKind = kind
         popupHost.removeAllViews()
         popupHost.addView(v, FrameLayout.LayoutParams(-2, -2))
@@ -326,56 +356,23 @@ class ReaderActivity : Activity() {
         main.postDelayed({ if (card === v && !isDestroyed) closePopup() }, NOTE_MS)
     }
 
-    private var translateSeq = 0
-
-    /** Asks the page for the selection (text without furigana and its box), then shows its translation. */
-    private fun translateSelection(mode: ActionMode) {
-        web.evaluateJavascript("Reader.selectionInfo()") { raw ->
-            mode.finish()
-            js("Reader.clearSelection()")
-            val info = try {
-                Json.parseToJsonElement(Json.parseToJsonElement(raw).jsonPrimitive.content) as JsonObject
-            } catch (e: Exception) { return@evaluateJavascript }
-            val text = (info["text"] as? JsonPrimitive)?.content.orEmpty()
-            if (text.isEmpty() || isDestroyed) return@evaluateJavascript
-            fun f(k: String) = (info[k] as? JsonPrimitive)?.floatOrNull ?: 0f
-            val before = (info["before"] as? JsonPrimitive)?.content.orEmpty()
-            showTranslationCard(text, ReaderContext.forSelection(before), RectF(f("left"), f("top"), f("right"), f("bottom")))
-        }
-    }
-
-    private fun showTranslationCard(text: String, context: String, cssRect: RectF) {
-        closePopup()
-        val seq = ++translateSeq
-        scope.launch(Dispatchers.IO) {
-            val can = app.translationAvailable() // a selection is translated on request, whatever the popup switch says
-            main.post {
-                if (seq != translateSeq || isDestroyed) return@post
-                val c = TranslationCard(this@ReaderActivity, text, noModel = !can)
-                val v = c.view
-                attachCard(v, CardKind.Translation, cssBox(cssRect)) { card === v }
-                if (!can) return@post
-                scope.launch(Dispatchers.IO) {
-                    val shown = try {
-                        LineTranslation.Done(app.translateInBook(text, context).text)
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "selection translation failed", e)
-                        LineTranslation.Failed("Translation unavailable")
-                    }
-                    main.post { if (card === v) c.set(shown) }
-                }
-            }
+    /** Opens the phone's translator on [text]; a note when there is none. Pick mode stays on. */
+    private fun translateWith(text: String) {
+        if (text.isBlank()) return
+        if (openTranslator(this, text) == TranslatorLaunch.NoTranslator) {
+            val d = resources.displayMetrics.density
+            val cx = web.width / d / 2
+            val cy = web.height / d / 2
+            showNote(NO_TRANSLATOR_MESSAGE, RectF(cx - 1, cy - 1, cx + 1, cy + 1))
         }
     }
 
     private fun closePopup() {
         if (popup == null && card == null) return
         tapSeq++
-        translateSeq++
         popup = null
         card = null
+        updateBackCallback()
         popupHost.removeAllViews()
         // Stay in place until the gesture that closed the card ends, or popupHost would lose its remaining events.
         if (!swallow.active) popupHost.visibility = View.GONE
@@ -496,56 +493,3 @@ class ReaderActivity : Activity() {
 
     }
 }
-
-/**
- * The reader's WebView. Its floating text-selection toolbar gets a "Translate" action first and loses Share and Web
- * search (the rest, Copy and so on, stays as the system offers it).
- */
-private class ReaderWebView(context: Context, private val onTranslate: (ActionMode) -> Unit) : WebView(context) {
-    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? =
-        if (callback != null && type == ActionMode.TYPE_FLOATING) super.startActionMode(Wrapped(callback), type)
-        else super.startActionMode(callback, type)
-
-    private inner class Wrapped(private val inner: ActionMode.Callback) : ActionMode.Callback2() {
-        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean =
-            inner.onCreateActionMode(mode, menu).also { customize(menu) }
-
-        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean =
-            inner.onPrepareActionMode(mode, menu).also { customize(menu) }
-
-        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-            if (item.itemId == ID_TRANSLATE) { onTranslate(mode); return true }
-            return inner.onActionItemClicked(mode, item)
-        }
-
-        override fun onDestroyActionMode(mode: ActionMode) = inner.onDestroyActionMode(mode)
-
-        override fun onGetContentRect(mode: ActionMode, view: View, outRect: android.graphics.Rect) {
-            if (inner is ActionMode.Callback2) inner.onGetContentRect(mode, view, outRect)
-            else super.onGetContentRect(mode, view, outRect)
-        }
-
-        /** Idempotent: the system may rebuild the menu on every prepare. */
-        private fun customize(menu: Menu) {
-            val doomed = (0 until menu.size()).map { menu.getItem(it) }.filter { item ->
-                val title = item.title?.toString().orEmpty().lowercase()
-                item.itemId == android.R.id.shareText || title == "share" || title == "web search"
-            }
-            // removeItem works by id: only take an item out when no other item shares its id.
-            for (item in doomed) {
-                if ((0 until menu.size()).count { menu.getItem(it).itemId == item.itemId } == 1) menu.removeItem(item.itemId)
-            }
-            if (menu.findItem(ID_TRANSLATE) == null) {
-                val order = translateOrder((0 until menu.size()).map { menu.getItem(it).order })
-                menu.add(Menu.NONE, ID_TRANSLATE, order, "Translate").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-            }
-        }
-    }
-
-    private companion object {
-        const val ID_TRANSLATE = 0x7452
-    }
-}
-
-/** Menu order for "Translate": just before the first existing item, never negative (a negative order crashes MenuBuilder). */
-internal fun translateOrder(existing: List<Int>): Int = maxOf(0, (existing.filter { it >= 0 }.minOrNull() ?: 0) - 1)

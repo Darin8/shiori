@@ -32,6 +32,11 @@ async function open(browser, size) {
       pending: (...a) => { window.pend = a[0] < 0 ? null : a; window.calls.push(['pending', ...a]); },
       saveSettings: (s) => window.calls.push(['settings', s]),
       close: () => window.calls.push(['close']),
+      bars: (on) => window.calls.push(['bars', on]),
+      haptic: () => window.calls.push(['haptic']),
+      picking: (on) => window.calls.push(['picking', on]),
+      translateWith: (t) => window.calls.push(['translateWith', t]),
+      copyText: (t) => window.calls.push(['copyText', t]),
     };
   });
   await page.goto('https://appassets.shiori/reader/reader.html');
@@ -184,95 +189,165 @@ const counter = async (page) => {
       await page.evaluate(() => window.Reader.toggleBars());
     }
 
-    // Selecting book text: the selection's text has no furigana, selection of ruby is off, a long press selects the sentence.
-    const sel = await page.evaluate(() => {
-      const R = window.Reader, c = R._state.chapters[0];
-      const first = c.nodes.find((n) => n.data.startsWith('吾輩は'));
-      const last = c.nodes.find((n) => n.data.startsWith('である'));
-      const r = document.createRange();
-      r.setStart(first, 0); r.setEnd(last, 3);
-      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-      const spanning = R.selectedText();
-      const raw = s.toString();
-      s.removeAllRanges();
-      const info = JSON.parse((() => { s.addRange(r); return R.selectionInfo(); })());
-      s.removeAllRanges();
-      return { spanning, raw, empty: R.selectedText(), info,
-        rtSelectable: getComputedStyle(document.querySelector('#content rt')).userSelect, textSelectable: getComputedStyle(document.getElementById('content')).userSelect,
-        barSelectable: getComputedStyle(document.getElementById('topbar')).userSelect, bounds: R._sentenceBounds('吾輩は猫である。名前はまだ無い。', 3),
-        quote: R._sentenceBounds('「行こう。」と彼は言った。', 7) };
+    // Picking sentences: no native selection (user-select off), a long press picks the sentence, taps add or remove.
+    const bounds = await page.evaluate(() => ({
+      bounds: window.Reader._sentenceBounds('吾輩は猫である。名前はまだ無い。', 3),
+      quote: window.Reader._sentenceBounds('「行こう。」と彼は言った。', 7),
+      b: [window.Reader._sentenceBounds('それは……たしかに', 0), window.Reader._sentenceBounds('そうか……', 0), window.Reader._sentenceBounds('そうか……。次は', 0), window.Reader._sentenceBounds('待って……\n次', 0)],
+      sel: ['#content', '#content rt', '#topbar'].map((q) => getComputedStyle(document.querySelector(q)).userSelect),
+    }));
+    check(`${label}: sentence bounds follow Sentences.kt`, JSON.stringify(bounds.bounds) === '[0,8]' && JSON.stringify(bounds.quote) === '[6,13]', JSON.stringify(bounds));
+    check(`${label}: …… before whitespace ends a sentence, before a line break too`, JSON.stringify(bounds.b) === '[[0,9],[0,5],[0,6],[0,5]]', JSON.stringify(bounds.b));
+    check(`${label}: book text, furigana and bars are not natively selectable`, bounds.sel.every((v) => v === 'none'), JSON.stringify(bounds.sel));
+
+    const count = (name) => page.evaluate((n) => window.calls.filter((c) => c[0] === n).length, name);
+    const pickState = () => page.evaluate(() => {
+      const bar = document.getElementById('pickbar');
+      const h = CSS.highlights.get('shiori-pick');
+      return {
+        shown: !bar.classList.contains('hidden'), label: document.getElementById('pick-count').textContent,
+        painted: h ? [...h].map((r) => { const d = r.cloneContents(); d.querySelectorAll('rt,rp').forEach((e) => e.remove()); return d.textContent.replace(/\s+/g, ''); }).join('|') : '',
+        text: window.Reader._pickedText(), selection: getSelection().isCollapsed,
+        barsOpen: !document.getElementById('topbar').classList.contains('hidden'),
+      };
     });
-    check(`${label}: selectedText drops furigana across a ruby`, sel.spanning === '吾輩は猫である', JSON.stringify(sel.spanning));
-    check(`${label}: selectedText is empty without a selection`, sel.empty === '');
-    const selBefore = await page.evaluate(() => {
-      const R = window.Reader, c = R._state.chapters[0];
-      const node = c.nodes.find((n) => n.data.startsWith('どこで'));
-      const s = getSelection(), r = document.createRange();
-      r.setStart(node, 3); r.setEnd(node, 6);
-      s.removeAllRanges(); s.addRange(r);
-      const mid = JSON.parse(R.selectionInfo());
-      const h = document.createRange(); h.setStart(c.nodes[0], 0); h.setEnd(c.nodes[0], 2);
-      s.removeAllRanges(); s.addRange(h);
-      const head = JSON.parse(R.selectionInfo());
-      s.removeAllRanges();
-      return { mid, head };
+    const longPress = async (pt) => { await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.waitForTimeout(500); await page.mouse.up(); };
+    const clickBtn = async (id) => { const b = await page.evaluate((i) => { const r = document.getElementById(i).getBoundingClientRect(); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }, id); await page.mouse.click(b.x, b.y); };
+
+    await page.evaluate(() => window.Reader.goTo(0, 0));
+    await settle(page);
+    if ((await pickState()).barsOpen) await page.evaluate(() => window.Reader.toggleBars());
+    const T0 = await count('tap');
+    const cat = await charCenter(page, '猫'), name = await charCenter(page, '名'), dou = await charCenter(page, 'ど');
+    await longPress(cat);
+    let ps = await pickState();
+    check(`${label}: long press picks the whole sentence and shows the bar`, ps.shown && ps.label === '1 sentence' && ps.text === '吾輩は猫である。' && ps.painted === '吾輩は猫である。', JSON.stringify(ps));
+    check(`${label}: long press makes no native selection, and its release is not a tap`, ps.selection && (await count('tap')) === T0, JSON.stringify(ps));
+    check(`${label}: pick mode asks the app for a haptic tick and reports itself`, (await count('haptic')) === 1 && (await lastCall(page, 'picking'))[1] === true);
+    await page.screenshot({ path: `${shots}/${label}-pick-1.png` });
+    await page.mouse.click(name.x, name.y);
+    ps = await pickState();
+    check(`${label}: tapping another sentence adds it, joined directly in the same paragraph`, ps.label === '2 sentences' && ps.text === '吾輩は猫である。名前はまだ無い。' && (await count('tap')) === T0, JSON.stringify(ps));
+    await page.mouse.click(dou.x, dou.y);
+    ps = await pickState();
+    check(`${label}: a sentence of another paragraph is joined with a line break, no furigana`, ps.label === '3 sentences' && ps.text === '吾輩は猫である。名前はまだ無い。\nどこで生れたかとんと見当がつかぬ。' && !/ねこ|けんとう/.test(ps.text) && (await count('tap')) === T0, JSON.stringify(ps));
+    await page.screenshot({ path: `${shots}/${label}-pick-3.png` });
+    await page.mouse.click(dou.x, dou.y);
+    ps = await pickState();
+    check(`${label}: tapping a picked sentence removes it`, ps.label === '2 sentences' && ps.text === '吾輩は猫である。名前はまだ無い。', JSON.stringify(ps));
+    await page.mouse.click(cat.x, cat.y);
+    await page.mouse.click(cat.x, cat.y);
+    ps = await pickState();
+    check(`${label}: picks stay in document order whatever the order they were tapped`, ps.label === '2 sentences' && ps.text === '吾輩は猫である。名前はまだ無い。' && ps.painted === '吾輩は猫である。|名前はまだ無い。', JSON.stringify(ps));
+    check(`${label}: pick mode never toggles the reader bars or opens them`, !ps.barsOpen && (await page.evaluate(() => { window.Reader.toggleBars(); return document.getElementById('topbar').classList.contains('hidden'); })));
+    const scrolled = await page.evaluate(async () => {
+      const v = document.getElementById('viewport');
+      v.scrollBy({ left: window.Reader._state.settings.vertical ? -200 : 0, top: window.Reader._state.settings.vertical ? 0 : 200 });
+      await new Promise((r) => setTimeout(r, 400));
+      return document.getElementById('pick-count').textContent;
     });
-    check(`${label}: selectionInfo.before holds the text before the selection`, selBefore.mid.before === '第一章\n吾輩は猫である。名前はまだ無い。\nどこで' && selBefore.head.before === '', JSON.stringify(selBefore));
-    check(`${label}: selectionInfo has text and a box`, sel.info.text === '吾輩は猫である' && sel.info.right > sel.info.left && sel.info.bottom > sel.info.top, JSON.stringify(sel.info));
-    check(`${label}: book text is selectable, furigana and bars are not`, /text/.test(sel.textSelectable) && sel.rtSelectable === 'none' && sel.barSelectable === 'none', JSON.stringify([sel.textSelectable, sel.rtSelectable, sel.barSelectable]));
-    check(`${label}: sentence bounds follow Sentences.kt`, JSON.stringify(sel.bounds) === '[0,8]' && JSON.stringify(sel.quote) === '[6,13]', JSON.stringify([sel.bounds, sel.quote]));
-    const word = await page.evaluate(async () => {
-      const R = window.Reader, c = R._state.chapters[0];
-      const node = c.nodes.find((n) => n.data === '猫');
-      const pick = (n, a, b) => { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
-      const wait = () => new Promise((r) => setTimeout(r, 150));
-      // Long press (contextmenu, then the word selection): expanded once to the sentence.
-      document.getElementById('viewport').dispatchEvent(new Event('contextmenu', { bubbles: true }));
-      pick(node, 0, 1);
-      await wait();
-      const expanded = R.selectedText();
-      // A handle drag afterwards: not expanded again.
-      const next = c.nodes.find((n) => n.data.startsWith('である'));
-      pick(next, 0, 2);
-      await wait();
-      const dragged = R.selectedText();
-      // Without a long press nothing is expanded.
-      pick(node, 0, 1);
-      await wait();
-      const plain = R.selectedText();
-      getSelection().removeAllRanges();
-      return { expanded, dragged, plain };
+    check(`${label}: scrolling keeps the picks`, scrolled === '2 sentences', scrolled);
+    await page.evaluate(() => window.Reader.goTo(0, 0));
+    await settle(page);
+    const text2 = (await pickState()).text;
+    await clickBtn('pick-translate');
+    const tr = await lastCall(page, 'translateWith');
+    check(`${label}: Translate hands the picked text to the app, and pick mode stays on`, tr && tr[1] === text2 && (await pickState()).shown, JSON.stringify(tr));
+    await clickBtn('pick-copy');
+    const cp = await lastCall(page, 'copyText');
+    const copied = (await pickState()).label;
+    check(`${label}: Copy hands the picked text to the app and the bar says Copied`, cp && cp[1] === text2 && copied === 'Copied', JSON.stringify([cp, copied]));
+    await page.waitForTimeout(1500);
+    check(`${label}: the count comes back after Copied`, (await pickState()).label === '2 sentences');
+    // Blank space (the page margin) ends pick mode; it neither toggles the bars nor looks anything up.
+    const barsCalls = await count('bars');
+    const blank = await page.evaluate(() => {
+      const content = document.getElementById('content');
+      const onText = (x, y) => {
+        const c = document.caretRangeFromPoint(x, y);
+        if (!c || c.startContainer.nodeType !== Node.TEXT_NODE || !content.contains(c.startContainer)) return false;
+        for (const o of [c.startOffset, c.startOffset - 1]) {
+          if (o < 0 || o >= c.startContainer.data.length) continue;
+          const r = document.createRange(); r.setStart(c.startContainer, o); r.setEnd(c.startContainer, o + 1);
+          const b = r.getBoundingClientRect();
+          if (x >= b.left - 6 && x <= b.right + 6 && y >= b.top - 6 && y <= b.bottom + 6) return true;
+        }
+        return false;
+      };
+      for (let y = 40; y < innerHeight - 100; y += 8) for (let x = 4; x < innerWidth - 4; x += 8) if (!onText(x, y)) return { x, y };
+      return null;
     });
-    check(`${label}: long press selects the whole sentence`, word.expanded === '吾輩は猫である。', JSON.stringify(word));
+    check(`${label}: the page has blank space to tap`, !!blank, JSON.stringify(blank));
+    await page.mouse.click(blank.x, blank.y);
+    ps = await pickState();
+    check(`${label}: tapping blank space ends pick mode without touching the bars`, !ps.shown && ps.painted === '' && !ps.barsOpen && (await count('bars')) === barsCalls && (await count('tap')) === T0 && (await lastCall(page, 'picking'))[1] === false, JSON.stringify(ps));
+    await page.mouse.click(cat.x, cat.y);
+    const tapAfter = await lastCall(page, 'tap');
+    check(`${label}: after pick mode a normal tap looks up a word again`, (await count('tap')) === T0 + 1 && tapAfter[2] === 3, JSON.stringify(tapAfter?.slice(0, 3)));
+    await page.evaluate(() => window.Reader.clearHighlight());
+    // Back ends pick mode first; ✕ ends it too; the last removal ends it.
+    await longPress(name);
+    const back1 = await page.evaluate(() => window.Reader.back());
+    const afterBack = await pickState();
+    const back2 = await page.evaluate(() => window.Reader.back());
+    check(`${label}: Reader.back() ends pick mode first`, back1 === true && !afterBack.shown && back2 === false, JSON.stringify([back1, afterBack, back2]));
+    await longPress(name);
+    await clickBtn('pick-close');
+    check(`${label}: ✕ ends pick mode`, !(await pickState()).shown && (await lastCall(page, 'picking'))[1] === false);
+    await longPress(name);
+    await page.mouse.click(name.x, name.y);
+    check(`${label}: removing the last picked sentence ends pick mode`, !(await pickState()).shown);
+    // A long press with the bars open closes them first and picks.
+    const barsOpen = await page.evaluate(async (pt) => {
+      window.Reader.toggleBars(true);
+      const v = document.getElementById('viewport');
+      const ev = (type, x, y) => v.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerType: 'touch', isPrimary: true }));
+      ev('pointerdown', pt.x, pt.y);
+      await new Promise((r) => setTimeout(r, 500));
+      ev('pointerup', pt.x, pt.y);
+      v.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: pt.x, clientY: pt.y }));
+      return { bars: !document.getElementById('topbar').classList.contains('hidden'), label: document.getElementById('pick-count').textContent };
+    }, cat);
+    check(`${label}: a long press hides the reader bars, and the click after it is no tap`, barsOpen.bars === false && barsOpen.label === "1 sentence" && (await count("tap")) === T0 + 1, JSON.stringify(barsOpen));
+    await page.evaluate(() => window.Reader.back());
+
+    // それは……たしかに inside 『』: picked whole, from any character in it.
     const pause = await page.evaluate(async () => {
-      const R = window.Reader, c = R._state.chapters[0];
       const p = document.createElement('p');
-      p.textContent = 'それは……たしかに。そうか……　次は';
+      p.id = 'pause-test';
+      p.textContent = '『それは……たしかに』';
       document.getElementById('content').appendChild(p);
+      p.scrollIntoView({ inline: 'center', block: 'center' });
+      await new Promise((r) => setTimeout(r, 400));
       const node = p.firstChild;
-      const pick = (a, b) => { const r = document.createRange(); r.setStart(node, a); r.setEnd(node, b); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
-      const wait = () => new Promise((r) => setTimeout(r, 150));
-      document.getElementById('viewport').dispatchEvent(new Event('contextmenu', { bubbles: true }));
-      pick(0, 3);
-      await wait();
-      const whole = R.selectedText();
-      document.getElementById('viewport').dispatchEvent(new Event('contextmenu', { bubbles: true }));
-      pick(11, 12);
-      await wait();
-      const second = R.selectedText();
-      getSelection().removeAllRanges();
-      const b = [R._sentenceBounds('それは……たしかに', 0), R._sentenceBounds('そうか……', 0), R._sentenceBounds('そうか……。次は', 0), R._sentenceBounds('待って……\n次', 0)];
-      p.remove();
-      return { whole, second, b };
+      return [3, 6].map((i) => { const r = document.createRange(); r.setStart(node, i); r.setEnd(node, i + 1); const b = r.getBoundingClientRect(); return { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }; });
     });
-    check(`${label}: long press inside それは……たしかに selects the whole sentence`, pause.whole === 'それは……たしかに。', JSON.stringify(pause));
-    check(`${label}: …… before whitespace ends a sentence, before a line break too`, pause.second === 'そうか……' && JSON.stringify(pause.b) === '[[0,9],[0,5],[0,6],[0,5]]', JSON.stringify(pause));
-    check(`${label}: dragging the selection afterwards is not re-expanded`, word.dragged === 'であ' && word.plain === '猫', JSON.stringify(word));
-    await page.evaluate(() => { const n = window.Reader._state.chapters[0].nodes.find((x) => x.data === '猫'); const r = document.createRange(); r.selectNodeContents(n); getSelection().addRange(r); });
-    const tp = await charCenter(page, '名');
-    await page.mouse.click(tp.x, tp.y);
-    check(`${label}: a tap clears the selection`, await page.evaluate(() => getSelection().isCollapsed));
-    if (await page.evaluate(() => !document.getElementById('topbar').classList.contains('hidden'))) await page.evaluate(() => window.Reader.toggleBars());
+    const pauseTexts = [];
+    for (const pt of pause) { await longPress(pt); pauseTexts.push((await pickState()).text); await page.evaluate(() => window.Reader.back()); }
+    check(`${label}: long press inside 『それは……たしかに』 picks it whole`, pauseTexts.every((t) => t === '『それは……たしかに』'), JSON.stringify(pauseTexts));
+    await page.evaluate(() => document.getElementById('pause-test').remove());
+
+    // A touch long press (CDP touch events, so pointerType is touch): the same.
+    const cdp = await page.context().newCDPSession(page);
+    await page.evaluate(() => window.Reader.goTo(0, 0));
+    await settle(page);
+    const cat2 = await charCenter(page, '猫');
+    const T1 = await count('tap');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cat2.x, y: cat2.y }] });
+    await page.waitForTimeout(600);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(200);
+    ps = await pickState();
+    check(`${label}: a touch long press picks the sentence and its release is not a tap`, ps.shown && ps.text === '吾輩は猫である。' && (await count('tap')) === T1, JSON.stringify(ps));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: name.x, y: name.y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(200);
+    ps = await pickState();
+    check(`${label}: a touch tap adds a sentence`, ps.label === '2 sentences' && (await count('tap')) === T1, JSON.stringify(ps));
+    await cdp.detach();
+    await page.evaluate(() => window.Reader.back());
+    await page.evaluate(() => window.Reader.clearHighlight());
+    if ((await pickState()).barsOpen) await page.evaluate(() => window.Reader.toggleBars());
 
     // The counter follows the scroll frame by frame, not only once it stops.
     await page.evaluate(() => window.Reader.goTo(0, 0));
