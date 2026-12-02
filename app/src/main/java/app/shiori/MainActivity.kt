@@ -56,7 +56,9 @@ import app.shiori.ui.focusRing
 import app.shiori.ui.windowWidthDp
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Everything the setup screen shows, read in one go from prefs, services and the system. */
@@ -122,6 +124,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         dest = Dest.fromPref(prefs.getString(PREF_MODE, null))
         handleIntent(intent)
+        // A recommended dictionary finished importing (possibly while Settings was closed): reload dictionary state
+        // for the Settings summary, the Play checklist and the Dictionary tab.
+        lifecycleScope.launch {
+            app.downloads.imports.collect { refreshDictionaries(); dictReload++ }
+        }
         setContent { SumiTheme { ui?.let { Root(it) } } }
         val notificationsGranted =
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

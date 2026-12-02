@@ -34,7 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,9 +48,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.shiori.dict.DictionaryDownloadException
+import app.shiori.dict.DownloadState
 import app.shiori.dict.RecommendedDictionary
-import app.shiori.dict.downloadAndImport
 import app.shiori.dict.formatProgress
 import app.shiori.dict.notInstalled
 import app.shiori.dict.DictInfo
@@ -58,9 +57,7 @@ import app.shiori.dict.DictionaryDb
 import app.shiori.dict.importYomitanZip
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -83,36 +80,10 @@ fun DictionaryPage(
     var loaded by remember { mutableStateOf(initial != null) }
     var deleting by remember { mutableStateOf<DictInfo?>(null) }
     val margin = screenMargin()
-    // One recommended download at a time. Leaving the page cancels the download (no background service); an import
-    // that has already started still finishes, and the list is reloaded the next time the page opens.
-    var downloading by remember { mutableStateOf<RecommendedDictionary?>(null) }
-    var progress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
-    var importing by remember { mutableStateOf(false) }
-    var downloadJob by remember { mutableStateOf<Job?>(null) }
-    val errors = remember { mutableStateMapOf<String, String>() }
-
-    fun download(r: RecommendedDictionary) {
-        errors.remove(r.identity)
-        downloading = r
-        progress = null
-        importing = false
-        downloadJob = scope.launch {
-            try {
-                downloadAndImport(r, context.cacheDir, db, { done, total -> progress = done to total }, { importing = true })
-                infos = withContext(Dispatchers.IO) { db().dictionaryInfos() }
-                onChanged()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e("Shiori", "recommended dictionary failed", e)
-                errors[r.identity] = (e as? DictionaryDownloadException)?.message ?: "Couldn't add ${r.title}: ${e.message ?: e.javaClass.simpleName}."
-            } finally {
-                downloading = null
-                importing = false
-                downloadJob = null
-            }
-        }
-    }
+    // Downloads run in the app-level holder, so they survive leaving this page; the page starts, cancels and observes.
+    val downloads = remember { (context.applicationContext as ShioriApp).downloads }
+    val download by downloads.state.collectAsState()
+    val imports by downloads.imports.collectAsState()
 
     fun run(work: () -> Unit) {
         scope.launch {
@@ -126,7 +97,8 @@ fun DictionaryPage(
         }
     }
 
-    LaunchedEffect(reloadKey) {
+    // A finished import (also one that finished while this page was away) changes the list.
+    LaunchedEffect(reloadKey, imports) {
         if (initial == null) infos = withContext(Dispatchers.IO) { db().dictionaryInfos() }
         loaded = true
     }
@@ -170,15 +142,13 @@ fun DictionaryPage(
                     )
                 }
                 items(recommended, key = { "rec-" + it.identity }) { r ->
+                    val mine = download.dictionary()?.identity == r.identity
                     RecommendedRow(
                         r,
-                        active = downloading == r,
-                        progress = progress,
-                        importing = importing,
-                        error = errors[r.identity],
-                        canStart = downloading == null && !busy,
-                        onDownload = { download(r) },
-                        onCancel = { downloadJob?.cancel() },
+                        state = if (mine) download else DownloadState.Idle,
+                        canStart = download.let { it !is DownloadState.Downloading && it !is DownloadState.Importing } && !busy,
+                        onDownload = { downloads.start(r) },
+                        onCancel = { downloads.cancel() },
                     )
                 }
             }
@@ -242,28 +212,28 @@ private fun DictionaryRow(
 @Composable
 private fun RecommendedRow(
     r: RecommendedDictionary,
-    active: Boolean,
-    progress: Pair<Long, Long>?,
-    importing: Boolean,
-    error: String?,
+    state: DownloadState,
     canStart: Boolean,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val error = (state as? DownloadState.Failed)?.message
     ListItem(
         headlineContent = { Text(r.title) },
         supportingContent = {
             Column {
-                when {
-                    active && importing -> {
+                when (state) {
+                    is DownloadState.Importing -> {
                         Text("Importing…")
                         LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                     }
-                    active -> {
-                        val (done, total) = progress ?: (0L to -1L)
-                        Text(if (progress == null) "Connecting…" else formatProgress(done, total))
-                        if (total > 0) {
-                            LinearProgressIndicator(progress = { (done.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    is DownloadState.Downloading -> {
+                        Text(if (state.done == 0L) "Connecting…" else formatProgress(state.done, state.total))
+                        if (state.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (state.done.toFloat() / state.total).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
                         } else {
                             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
                         }
@@ -282,9 +252,9 @@ private fun RecommendedRow(
             }
         },
         trailingContent = {
-            when {
-                active && importing -> Unit
-                active -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
+            when (state) {
+                is DownloadState.Importing -> Unit
+                is DownloadState.Downloading -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
                 else -> FilledTonalButton(onClick = onDownload, enabled = canStart, modifier = Modifier.focusRing(CircleShape)) {
                     if (error == null) {
                         Icon(painterResource(R.drawable.ic_file_download), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -297,6 +267,14 @@ private fun RecommendedRow(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier.clip(MaterialTheme.shapes.medium),
     )
+}
+
+private fun DownloadState.dictionary(): RecommendedDictionary? = when (this) {
+    is DownloadState.Downloading -> dictionary
+    is DownloadState.Importing -> dictionary
+    is DownloadState.Failed -> dictionary
+    is DownloadState.Done -> dictionary
+    DownloadState.Idle -> null
 }
 
 @Composable
