@@ -38,8 +38,9 @@ async function open(browser, size) {
 const config = (extra = {}) => ({
   base: 'https://book.shiori/', title: '吾輩は猫である',
   spine: ['OEBPS/text/ch1.xhtml', 'OEBPS/text/ch2.xhtml', 'OEBPS/text/ch3.xhtml'],
+  styles: ['OEBPS/style/book.css'],
   toc: [{ title: '第一章', spineIndex: 0, fragment: null, depth: 0 }, { title: '第二章', spineIndex: 1, fragment: 'c2', depth: 0 }, { title: '第三章', spineIndex: 2, fragment: null, depth: 0 }],
-  chapter: 0, offset: 0, settings: { vertical: true, fontSize: 24, theme: 'dark' }, ...extra,
+  chapter: 0, offset: 0, settings: { vertical: true, fontSize: 24, theme: 'dark', autoBookmarkTime: 1 }, ...extra,
 });
 
 /** Viewport-centre of the [n]th occurrence of [ch] in the content. */
@@ -71,7 +72,29 @@ const settle = (page) => page.waitForTimeout(400);
     await page.evaluate((c) => window.Reader.init(c), config());
     await settle(page);
     check(`${label}: ready called`, (await page.evaluate(() => window.calls[0][0])) === 'ready');
-    check(`${label}: scripts and book styles stripped`, await page.evaluate(() => !document.querySelector('#content script, #content style')));
+    check(`${label}: scripts and inline style elements stripped`, await page.evaluate(() => !document.querySelector('#content script, #content style, #content link')));
+
+    // Book CSS, the ttsu way.
+    const css = await page.evaluate(() => {
+      const st = (sel, prop) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).getPropertyValue(prop) : null; };
+      const w = document.querySelector('#content .ttu-book-html-wrapper');
+      const b = document.querySelector('#content .ttu-book-body-wrapper');
+      return {
+        emphasis: st('#content .em-sesame', 'text-emphasis-style'),
+        red: st('#content .red', 'color'),
+        bodyBg: getComputedStyle(document.body).backgroundColor,
+        pLine: st('#content p', 'line-height'),
+        pIndent: st('#content p', 'text-indent'),
+        mode: getComputedStyle(b).writingMode,
+        wrappers: w && b && w.classList.contains('vrtl') && b.classList.contains('p-text') && b.id === 'b1',
+      };
+    });
+    check(`${label}: emphasis dots from -epub-text-emphasis-style`, /sesame/.test(css.emphasis), css.emphasis);
+    check(`${label}: book class styles apply`, css.red === 'rgb(200, 0, 0)', css.red);
+    check(`${label}: book html/body rules do not touch the reader`, css.bodyBg !== 'rgb(255, 0, 0)', css.bodyBg);
+    check(`${label}: book line-height and indent are the reader's`, css.pLine === (24 * 1.65).toFixed(1).replace(/\.0$/, '') + 'px' && css.pIndent === '0px', `${css.pLine} ${css.pIndent}`);
+    check(`${label}: ttsu wrappers carry html/body class and id`, css.wrappers === true);
+    check(`${label}: book writing-mode does not override the setting`, css.mode === 'vertical-rl', css.mode);
     check(`${label}: starts at chapter start (offset 0)`, (await page.evaluate(() => window.Reader._firstVisibleOffset())) <= 2,
       String(await page.evaluate(() => window.Reader._firstVisibleOffset())));
     await page.screenshot({ path: `${shots}/${label}-vertical-dark.png` });
@@ -113,20 +136,37 @@ const settle = (page) => page.waitForTimeout(400);
     check(`${label}: prev at chapter start returns to chapter 1's end`,
       (await page.evaluate(() => window.Reader._state.chapter)) === 0 && (await page.evaluate(() => window.Reader._firstVisibleOffset())) > 300);
 
-    // Progress is reported after paging.
-    await settle(page);
+    // Auto bookmark: not straight away, then once the page has been left alone (1 s here).
+    const n0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
+    await page.evaluate(() => window.Reader.next());
+    await page.waitForTimeout(300);
+    const n1 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
+    await page.waitForTimeout(1000);
     const prog = await lastCall(page, 'progress');
-    check(`${label}: progress reported`, prog && prog[1] === 0 && prog[2] > 0 && prog[3] > 0 && prog[3] < 0.34, JSON.stringify(prog));
+    const here = await page.evaluate(() => window.Reader._firstVisibleOffset());
+    const chapterNow = await page.evaluate(() => window.Reader._state.chapter);
+    check(`${label}: auto bookmark waits, then saves the page`, n1 === n0 && prog && prog[1] === chapterNow && prog[2] === here && prog[3] > 0,
+      `before=${n1 - n0} ${JSON.stringify(prog)} here=${here}`);
+    check(`${label}: bookmark button shows the page is bookmarked`, await page.evaluate(() => document.getElementById('bookmark-btn').classList.contains('set')));
+    // Paging back before the timer fires and leaving: the app's onPause flush saves it.
+    await page.evaluate(() => window.Reader.prev());
+    await page.evaluate(() => window.Reader.flushAutoBookmark());
+    const flushed = await lastCall(page, 'progress');
+    check(`${label}: pending auto bookmark is flushed on pause`, flushed[2] === (await page.evaluate(() => window.Reader._firstVisibleOffset())) && flushed[2] !== prog[2]);
+    await page.evaluate(() => window.Reader.next());
 
     // Switch to horizontal keeps the place (within a line or two).
     const keep = await page.evaluate(() => window.Reader._firstVisibleOffset());
     await page.evaluate(() => window.Reader.toggleBars());
-    await page.click('#direction');
+    await page.click('#settings-btn');
+    await page.screenshot({ path: `${shots}/${label}-settings.png` });
+    await page.click('[data-act=horizontal]');
     await settle(page);
     const after = await page.evaluate(() => window.Reader._firstVisibleOffset());
     check(`${label}: direction change keeps the place`, Math.abs(after - keep) < 80, `${keep} -> ${after}`);
     await page.screenshot({ path: `${shots}/${label}-horizontal-bars.png` });
-    await page.click('#theme');
+    await page.click('[data-act=light]');
+    await page.evaluate(() => window.Reader.back());
     await page.evaluate(() => window.Reader.toggleBars());
     await settle(page);
     await page.screenshot({ path: `${shots}/${label}-horizontal-light.png` });
@@ -149,6 +189,18 @@ const settle = (page) => page.waitForTimeout(400);
     await page.evaluate(() => { const a = document.querySelector('#content a'); a.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: -100, clientY: -100 })); });
     await settle(page);
     check(`${label}: internal link opens its chapter`, (await page.evaluate(() => window.Reader._state.chapter)) === 1);
+
+    // Auto bookmark off: paging never saves; the 栞 button does, at once.
+    await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('settings-btn').click(); document.querySelector('[data-act=auto-off]').click(); window.Reader.back(); window.Reader.toggleBars(); });
+    const m0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
+    await page.evaluate(() => window.Reader.next());
+    await page.waitForTimeout(1300);
+    const m1 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
+    await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('bookmark-btn').click(); });
+    const m2 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
+    const saved = JSON.parse((await lastCall(page, 'settings'))[1]);
+    check(`${label}: auto bookmark off saves only on 栞`, m1 === m0 && m2 === m0 + 1 && saved.autoBookmark === false, `${m0} ${m1} ${m2}`);
+    await page.evaluate(() => window.Reader.toggleBars());
 
     // Restore a saved position.
     const fresh = await open(browser, size);

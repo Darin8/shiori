@@ -25,6 +25,8 @@ data class EpubBook(
     val coverHref: String?,
     val spine: List<SpineItem>,
     val toc: List<TocEntry>,
+    /** Every stylesheet in the manifest, in manifest order (ttsu applies them all, combined). */
+    val stylesheets: List<String> = emptyList(),
 )
 
 /**
@@ -95,7 +97,8 @@ object Epub {
         } catch (e: Exception) {
             emptyList() // A broken TOC must not stop the book opening.
         }
-        return EpubBook(title.trim(), author?.trim(), language?.trim(), cover?.href, spine, toc)
+        val styles = manifest.values.filter { it.mediaType == "text/css" }.map { it.href }.distinct()
+        return EpubBook(title.trim(), author?.trim(), language?.trim(), cover?.href, spine, toc, styles)
     }
 
     private fun navToc(doc: Document, base: String, target: (String) -> Pair<Int, String?>?): List<TocEntry> {

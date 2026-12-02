@@ -106,6 +106,7 @@ class EpubTest {
         assertEquals("ja", b.language)
         assertEquals("OEBPS/images/cover art.jpg", b.coverHref)
         assertEquals(listOf("OEBPS/text/ch1.xhtml", "OEBPS/text/ch2.xhtml"), b.spine.map { it.href }) // non-linear kept
+        assertEquals(listOf("OEBPS/style/book.css"), b.stylesheets)
         assertEquals(
             listOf(TocEntry("一", 0, null, 0), TocEntry("二", 1, "s2", 0), TocEntry("二の三", 1, "s3", 1)),
             b.toc,

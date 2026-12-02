@@ -14,7 +14,8 @@
 
 ### Books
 
-- An EPUB reader built in (Read tab): vertical or horizontal text, furigana, mincho or gothic, dark or light, adjustable size, contents and saved progress.
+- An EPUB reader built in (Read tab), styled like ッツ Ebook Reader: the book's own styles apply (emphasis dots, gothic passages, colours), with vertical or horizontal text, furigana, mincho or gothic, dark or light, adjustable size and line height, and contents.
+- Bookmarks work like ttsu's: 栞 sets one, and auto bookmark (on by default) sets it once you have stayed on a page for 3 seconds (adjustable). Books reopen at their bookmark.
 - Tap a word for the same dictionary popup as in games, with Anki export (sentence plus a picture of the page) and a translation of the sentence you tapped in.
 - Turn pages with swipes, the D-pad, shoulder buttons or volume keys. Y (or Menu) opens the toolbar.
 
