@@ -9,13 +9,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,12 +48,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.shiori.dict.DictionaryDownloadException
+import app.shiori.dict.RecommendedDictionary
+import app.shiori.dict.downloadAndImport
+import app.shiori.dict.formatProgress
+import app.shiori.dict.notInstalled
 import app.shiori.dict.DictInfo
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.importYomitanZip
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -69,6 +83,36 @@ fun DictionaryPage(
     var loaded by remember { mutableStateOf(initial != null) }
     var deleting by remember { mutableStateOf<DictInfo?>(null) }
     val margin = screenMargin()
+    // One recommended download at a time. Leaving the page cancels the download (no background service); an import
+    // that has already started still finishes, and the list is reloaded the next time the page opens.
+    var downloading by remember { mutableStateOf<RecommendedDictionary?>(null) }
+    var progress by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+    val errors = remember { mutableStateMapOf<String, String>() }
+
+    fun download(r: RecommendedDictionary) {
+        errors.remove(r.identity)
+        downloading = r
+        progress = null
+        importing = false
+        downloadJob = scope.launch {
+            try {
+                downloadAndImport(r, context.cacheDir, db, { done, total -> progress = done to total }, { importing = true })
+                infos = withContext(Dispatchers.IO) { db().dictionaryInfos() }
+                onChanged()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("Shiori", "recommended dictionary failed", e)
+                errors[r.identity] = (e as? DictionaryDownloadException)?.message ?: "Couldn't add ${r.title}: ${e.message ?: e.javaClass.simpleName}."
+            } finally {
+                downloading = null
+                importing = false
+                downloadJob = null
+            }
+        }
+    }
 
     fun run(work: () -> Unit) {
         scope.launch {
@@ -114,6 +158,29 @@ fun DictionaryPage(
                     onMove = { delta -> run { db().move(d.title, delta) } },
                     onDelete = { deleting = d },
                 )
+            }
+            val recommended = if (loaded) notInstalled(infos.map { it.title }) else emptyList()
+            if (recommended.isNotEmpty()) {
+                item(key = "recommended-header") {
+                    Text(
+                        "Recommended",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                items(recommended, key = { "rec-" + it.identity }) { r ->
+                    RecommendedRow(
+                        r,
+                        active = downloading == r,
+                        progress = progress,
+                        importing = importing,
+                        error = errors[r.identity],
+                        canStart = downloading == null && !busy,
+                        onDownload = { download(r) },
+                        onCancel = { downloadJob?.cancel() },
+                    )
+                }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -165,6 +232,66 @@ private fun DictionaryRow(
                 RowIcon(R.drawable.ic_arrow_upward, "Move up", index > 0 && !busy) { onMove(-1) }
                 RowIcon(R.drawable.ic_arrow_downward, "Move down", index < count - 1 && !busy) { onMove(1) }
                 RowIcon(R.drawable.ic_delete, "Delete", !busy, onClick = onDelete)
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.clip(MaterialTheme.shapes.medium),
+    )
+}
+
+@Composable
+private fun RecommendedRow(
+    r: RecommendedDictionary,
+    active: Boolean,
+    progress: Pair<Long, Long>?,
+    importing: Boolean,
+    error: String?,
+    canStart: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(r.title) },
+        supportingContent = {
+            Column {
+                when {
+                    active && importing -> {
+                        Text("Importing…")
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                    active -> {
+                        val (done, total) = progress ?: (0L to -1L)
+                        Text(if (progress == null) "Connecting…" else formatProgress(done, total))
+                        if (total > 0) {
+                            LinearProgressIndicator(progress = { (done.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                        }
+                    }
+                    else -> {
+                        Text(r.description + " · ${r.sizeMb} MB")
+                        if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Text(
+                    r.licence,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        },
+        trailingContent = {
+            when {
+                active && importing -> Unit
+                active -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
+                else -> FilledTonalButton(onClick = onDownload, enabled = canStart, modifier = Modifier.focusRing(CircleShape)) {
+                    if (error == null) {
+                        Icon(painterResource(R.drawable.ic_file_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (error == null) "Download" else "Try again")
+                }
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),

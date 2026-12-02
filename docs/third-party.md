@@ -21,3 +21,15 @@ Model files and SHA-256:
 Total about 46 MB, committed to git (each under 20 MB). `scripts/fetch-models.ps1` re-downloads them.
 The LGPL models are unmodified separate files in the app assets. If the app is distributed with Meiki as the
 shipped engine, include the licence text and source links.
+
+## Dictionaries offered for download
+
+Settings › Dictionaries lists these under "Recommended". Shiori links to them and downloads them only when the user taps
+Download; nothing is bundled. The URLs are the upstream "latest release" files, as in PlayTranslate's Yomitan settings.
+
+| Dictionary | Source | Licence |
+|---|---|---|
+| Jitendex.org | github.com/stephenmk/stephenmk.github.io (`jitendex-yomitan.zip`) | CC BY-SA 4.0 |
+| JMdict (English) | github.com/yomidevs/jmdict-yomitan (`JMdict_english.zip`), data from the EDRDG | EDRDG licence (CC BY-SA 4.0) |
+| JMnedict | github.com/yomidevs/jmdict-yomitan (`JMnedict.zip`), data from the EDRDG | EDRDG licence (CC BY-SA 4.0) |
+| Jiten | api.jiten.moe/api/frequency-list/download, frequency data from jiten.moe | Data from jiten.moe |
