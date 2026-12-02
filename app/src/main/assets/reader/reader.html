@@ -11,35 +11,51 @@
 <div id="counter" aria-hidden="true"></div>
 <div id="pickbar" class="hidden" role="toolbar" aria-label="Picked sentences">
   <span id="pick-count"></span>
-  <button id="pick-translate">Translate</button>
-  <button id="pick-copy">Copy</button>
-  <button id="pick-close" aria-label="Stop picking">✕</button>
+  <button id="pick-translate" class="text-btn"><svg class="ic sm" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M12.87,15.07l-2.54,-2.51 0.03,-0.03c1.74,-1.94 2.98,-4.17 3.71,-6.53L17,6L17,4h-7L10,2L8,2v2L1,4v1.99h11.17C11.5,7.92 10.44,9.75 9,11.35 8.07,10.32 7.3,9.19 6.69,8h-2c0.73,1.63 1.73,3.17 2.98,4.56l-5.09,5.02L4,19l5,-5 3.11,3.11 0.76,-2.04zM18.5,10h-2L12,22h2l1.12,-3h4.75L21,22h2l-4.5,-12zM15.88,17l1.62,-4.33L19.12,17h-3.24z"/></svg><span>Translate</span></button>
+  <button id="pick-copy" class="text-btn"><svg class="ic sm" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1zM19,5L8,5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2L21,7c0,-1.1 -0.9,-2 -2,-2zM19,21L8,21L8,7h11v14z"/></svg><span>Copy</span></button>
+  <button id="pick-close" class="icon-btn" aria-label="Stop picking"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12 19,6.41z"/></svg></button>
 </div>
 <div id="topbar" class="bar hidden">
-  <button id="back" aria-label="Back to library">‹</button>
+  <button id="back" class="icon-btn" aria-label="Back to library"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M20,11H7.83l5.59,-5.59L12,4l-8,8 8,8 1.41,-1.41L7.83,13H20v-2z"/></svg></button>
   <div id="titles"><div id="book-title"></div><div id="chapter-title"></div></div>
-  <button id="toc-btn" aria-label="Contents">目次</button>
-  <button id="bookmark-btn" aria-label="Bookmark this page">栞</button>
-  <button id="settings-btn" aria-label="Reading settings">Aa</button>
+  <button id="toc-btn" class="icon-btn" aria-label="Contents"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M3,9h14L17,7L3,7v2zM3,13h14v-2L3,11v2zM3,17h14v-2L3,15v2zM19,17h2v-2h-2v2zM19,7v2h2L21,7h-2zM19,13h2v-2h-2v2z"/></svg></button>
+  <button id="bookmark-btn" class="icon-btn" aria-label="Bookmark this page" aria-pressed="false"><svg class="ic off" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M17,3L7,3c-1.1,0 -2,0.9 -2,2v16l7,-3 7,3L19,5c0,-1.1 -0.9,-2 -2,-2zM17,18l-5,-2.18L7,18L7,5h10v13z"/></svg><svg class="ic on" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M17,3H7c-1.1,0 -1.99,0.9 -1.99,2L5,21l7,-3 7,3V5c0,-1.1 -0.9,-2 -2,-2z"/></svg></button>
+  <button id="settings-btn" class="icon-btn" aria-label="Reading settings"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M5,17v2h14v-2L5,17zM9.5,12.8h5l0.9,2.2h2.1L12.75,4h-1.5L6.5,15h2.1l0.9,-2.2zM12,5.98L13.87,11h-3.74L12,5.98z"/></svg></button>
 </div>
 <div id="bottombar" class="bar hidden">
-  <button id="prev-ch" aria-label="Previous chapter">前章</button>
+  <button id="prev-ch" class="icon-btn" aria-label="Previous chapter"><svg class="ic dir" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6,6h2v12L6,18zM9.5,12l8.5,6L18,6l-8.5,6zM16,14.14L12.97,12 16,9.86v4.28z"/></svg></button>
   <div id="progress"></div>
-  <button id="next-ch" aria-label="Next chapter">次章</button>
+  <button id="next-ch" class="icon-btn" aria-label="Next chapter"><svg class="ic dir" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M6,18l8.5,-6L6,6v12zM8,9.86L11.03,12 8,14.14L8,9.86zM16,6h2v12h-2z"/></svg></button>
 </div>
-<div id="toc" class="sheet hidden" role="dialog" aria-label="Contents"><div class="panel" id="toc-list"></div></div>
-<div id="settings" class="sheet hidden" role="dialog" aria-label="Reading settings">
+<div id="toc" class="sheet tall hidden" role="dialog" aria-modal="true" aria-labelledby="toc-title">
   <div class="panel">
-    <div class="row"><span>Text size</span><span class="ctl"><button data-act="size-" aria-label="Smaller">−</button><output id="size-val"></output><button data-act="size+" aria-label="Larger">+</button></span></div>
-    <div class="row"><span>Line height</span><span class="ctl"><button data-act="line-" aria-label="Tighter">−</button><output id="line-val"></output><button data-act="line+" aria-label="Looser">+</button></span></div>
-    <div class="row"><span>Direction</span><span class="ctl seg"><button data-act="vertical" data-on="vertical">縦</button><button data-act="horizontal" data-on="horizontal">横</button></span></div>
-    <div class="row"><span>Font</span><span class="ctl seg"><button data-act="serif" data-on="serif">明朝</button><button data-act="sans" data-on="sans">ゴシック</button></span></div>
-    <div class="row"><span>Theme</span><span class="ctl seg"><button data-act="dark" data-on="dark">Dark</button><button data-act="light" data-on="light">Light</button></span></div>
-    <div class="row"><span>Auto bookmark</span><span class="ctl seg"><button data-act="auto-on" data-on="auto-on">On</button><button data-act="auto-off" data-on="auto-off">Off</button></span></div>
-    <div class="row" id="auto-time-row"><span>Bookmark after</span><span class="ctl"><button data-act="time-" aria-label="Sooner">−</button><output id="time-val"></output><button data-act="time+" aria-label="Later">+</button></span></div>
+    <div class="sheet-head"><span class="handle"></span><h2 id="toc-title">Contents</h2></div>
+    <div class="sheet-body" id="toc-list"></div>
   </div>
 </div>
-<div id="message" class="hidden"></div>
+<div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+  <div class="panel">
+    <div class="sheet-head"><span class="handle"></span><h2 id="settings-title">Reading settings</h2></div>
+    <div class="sheet-body">
+      <div class="row" role="group" aria-labelledby="l-size"><span id="l-size">Text size</span><span class="ctl"><button class="icon-btn outlined" data-act="size-" aria-label="Smaller"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,13H5v-2h14v2z"/></svg></button><output id="size-val"></output><button class="icon-btn outlined" data-act="size+" aria-label="Larger"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button></span></div>
+      <div class="row" role="group" aria-labelledby="l-line"><span id="l-line">Line height</span><span class="ctl"><button class="icon-btn outlined" data-act="line-" aria-label="Tighter"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,13H5v-2h14v2z"/></svg></button><output id="line-val"></output><button class="icon-btn outlined" data-act="line+" aria-label="Looser"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button></span></div>
+      <div class="row" role="group" aria-labelledby="l-dir"><span id="l-dir">Direction</span><span class="seg"><button data-act="vertical" data-on="vertical" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>Vertical</span></button><button data-act="horizontal" data-on="horizontal" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>Horizontal</span></button></span></div>
+      <div class="row" role="group" aria-labelledby="l-font"><span id="l-font">Font</span><span class="seg"><button data-act="serif" data-on="serif" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>Mincho</span></button><button data-act="sans" data-on="sans" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>Gothic</span></button></span></div>
+      <div class="row" role="group" aria-labelledby="l-theme"><span id="l-theme">Theme</span><span class="seg"><button data-act="system" data-on="system" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>System</span></button><button data-act="dark" data-on="dark" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>Dark</span></button><button data-act="light" data-on="light" aria-pressed="false"><svg class="ic check" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M9,16.17L4.83,12l-1.42,1.41L9,19 21,7l-1.41,-1.41z"/></svg><span>Light</span></button></span></div>
+      <div class="row"><span id="l-auto">Auto bookmark</span><button id="auto-switch" class="switch" role="switch" aria-checked="false" aria-labelledby="l-auto" data-act="auto-toggle"><span class="thumb"></span></button></div>
+      <div class="row" id="auto-time-row" role="group" aria-labelledby="l-time"><span id="l-time">Bookmark after</span><span class="ctl"><button class="icon-btn outlined" data-act="time-" aria-label="Sooner"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,13H5v-2h14v2z"/></svg></button><output id="time-val"></output><button class="icon-btn outlined" data-act="time+" aria-label="Later"><svg class="ic" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></button></span></div>
+      <div class="tips">
+        <h3>How to read</h3>
+        <ul>
+          <li>Tap a word to look it up.</li>
+          <li>Long-press a sentence to pick sentences to translate.</li>
+          <li>Tap empty space on the page to show or hide the bars.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="message" class="hidden" role="status" aria-live="polite"></div>
 <script src="ttu-css.js"></script>
 <script src="reader.js"></script>
 </body>

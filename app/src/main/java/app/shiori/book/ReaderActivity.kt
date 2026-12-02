@@ -3,6 +3,7 @@ package app.shiori.book
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -25,6 +26,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import app.shiori.R
 import app.shiori.ShioriApp
 import app.shiori.anki.AnkiTarget
 import app.shiori.anki.CardInput
@@ -171,8 +173,16 @@ class ReaderActivity : Activity() {
         if (hasFocus) immersive()
     }
 
-    /** Reader theme to palette: the page has its own Dark/Light setting, independent of the phone's. */
-    private fun palFor(theme: String?) = if (theme == "light") Sumi.LIGHT else Sumi.DARK
+    /** Whether the phone is in dark mode. A change recreates the activity (uiMode is not in configChanges), which re-inits the page. */
+    private fun systemDark() =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** Reader theme to palette: the page's own Dark/Light setting, or (System, the default) the phone's mode. */
+    private fun palFor(theme: String?) = when (theme) {
+        "light" -> Sumi.LIGHT
+        "dark" -> Sumi.DARK
+        else -> if (systemDark()) Sumi.DARK else Sumi.LIGHT
+    }
 
     /** Dark icons on a light page, light icons on a dark one. */
     private fun applySystemBarIcons() {
@@ -262,6 +272,7 @@ class ReaderActivity : Activity() {
         put("chapter", record.position.chapter.coerceIn(0, book.spine.size - 1))
         put("offset", record.position.offset)
         put("settings", JsonObject(mapOf("vertical" to JsonPrimitive(true)) + readerSettings()))
+        put("systemDark", systemDark())
     }.toString()
 
     /** The place auto bookmark would save once the reader stops moving; saved when the reader leaves. */
@@ -463,7 +474,9 @@ class ReaderActivity : Activity() {
                 when ("${url.scheme}://${url.host}") {
                     ASSETS_ORIGIN -> {
                         val path = url.path.orEmpty().trimStart('/')
-                        if (!path.startsWith("reader/") || path.contains("..")) notFound()
+                        val font = FONTS[path.removePrefix("res/font/")].takeIf { path.startsWith("res/font/") }
+                        if (font != null) WebResourceResponse("font/ttf", null, resources.openRawResource(font))
+                        else if (!path.startsWith("reader/") || path.contains("..")) notFound()
                         else WebResourceResponse(mimeOf(path), "utf-8", assets.open(path))
                     }
                     BOOK_ORIGIN -> {
@@ -491,6 +504,12 @@ class ReaderActivity : Activity() {
         private const val ASSETS_ORIGIN = "https://appassets.shiori"
         private const val BOOK_ORIGIN = "https://book.shiori"
         private const val NOTE_MS = 2000L
+
+        /** The app's font, for the reader's bars and sheets (reader.css declares them with @font-face). */
+        private val FONTS = mapOf(
+            "ibm_plex_sans_jp_regular.ttf" to R.font.ibm_plex_sans_jp_regular,
+            "ibm_plex_sans_jp_medium.ttf" to R.font.ibm_plex_sans_jp_medium,
+        )
 
         /** The reader page and the book are different origins, so its fetch() calls need CORS. */
         internal fun bookHeaders(): Map<String, String> = mapOf("Access-Control-Allow-Origin" to ASSETS_ORIGIN)
