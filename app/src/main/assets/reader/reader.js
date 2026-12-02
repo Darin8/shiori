@@ -27,6 +27,7 @@
   const viewport = $('viewport');
   const content = $('content');
 
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dd,dt,figcaption,section,article,body';
   const DROP = 'script,style,link,meta,iframe,object,embed,noscript,form,input,button,audio,video';
   const SHEETS = ['toc', 'settings'];
@@ -110,9 +111,10 @@
     for (const c of state.chapters) {
       c.nodes = textNodes(c.el);
       c.offs = new Map();
-      let t = 0;
+      c.cum = new Map(); // counted characters before each text node, so the live counter needs no scan of the text
+      let t = 0, k = 0;
       const parts = [];
-      for (const n of c.nodes) { c.offs.set(n, t); t += n.data.length; parts.push(n.data); }
+      for (const n of c.nodes) { c.offs.set(n, t); c.cum.set(n, k); k += countChars(n.data); t += n.data.length; parts.push(n.data); }
       c.text = parts.join('');
       c.count = countChars(c.text);
       c.before = before;
@@ -233,7 +235,7 @@
       return el;
     });
     content.replaceChildren(...els);
-    state.chapters = els.map((el) => ({ el, nodes: [], offs: new Map(), text: '', count: 0, before: 0 }));
+    state.chapters = els.map((el) => ({ el, nodes: [], offs: new Map(), cum: new Map(), text: '', count: 0, before: 0 }));
     indexChapters();
   }
 
@@ -318,11 +320,11 @@
   }
 
   /** {chapter, offset} of the first character at the reading start of the viewport. */
-  function firstVisibleOffset() {
+  function firstVisibleOffset(fast) {
     // The bars and dialogs sit over the text; take them out of hit-testing while probing.
     const overlays = ['topbar', 'bottombar', 'toc', 'settings', 'message'].map($).filter((e) => !e.classList.contains('hidden'));
     overlays.forEach((e) => { e.style.visibility = 'hidden'; });
-    try { return probeFirstVisible(); } finally { overlays.forEach((e) => { e.style.visibility = ''; }); }
+    try { return probeFirstVisible(fast); } finally { overlays.forEach((e) => { e.style.visibility = ''; }); }
   }
 
   /** Whether the character at (node, offset) is on screen. */
@@ -333,7 +335,8 @@
     return !!b && b.right > 0 && b.left < viewport.clientWidth && b.bottom > 0 && b.top < viewport.clientHeight;
   }
 
-  function probeFirstVisible() {
+  /** [fast]: only the caret probes (no fallback scan); returns null when they miss. Used per frame by the counter. */
+  function probeFirstVisible(fast) {
     // Probe just inside where text starts: the content's padding edge (the column is centred when horizontal).
     const cs = getComputedStyle(content);
     const box = content.getBoundingClientRect();
@@ -348,9 +351,10 @@
         const i = chapterOf(c.startContainer);
         const o = i >= 0 ? chapterOffset(i, c.startContainer, c.startOffset) : -1;
         // Over an image the caret lands on the nearest text, which may be off screen.
-        if (o >= 0 && charOnScreen(c.startContainer, c.startOffset)) return { chapter: i, offset: o };
+        if (o >= 0 && charOnScreen(c.startContainer, c.startOffset)) return { chapter: i, offset: o, node: c.startContainer, nodeOffset: c.startOffset };
       }
     }
+    if (fast) return null;
     // Fall back to chapters whose box meets the viewport (never the whole book's text): the first text node of
     // one that is on screen, or the chapter's start when it has none on screen (a cover image).
     const W = viewport.clientWidth, H = viewport.clientHeight;
@@ -373,7 +377,9 @@
   /** Characters explored (counted before [pos]). */
   function explored(pos) {
     const c = state.chapters[pos.chapter];
-    return c ? c.before + countChars(c.text.slice(0, pos.offset)) : 0;
+    if (!c) return 0;
+    if (pos.node && c.cum.has(pos.node)) return c.before + c.cum.get(pos.node) + countChars(pos.node.data.slice(0, pos.nodeOffset));
+    return c.before + countChars(c.text.slice(0, pos.offset));
   }
   const fractionOf = (n) => (state.total > 0 ? Math.min(1, Math.max(0, n / state.total)) : 0);
 
@@ -430,8 +436,18 @@
     clearTimeout(anchorTimer);
     anchorTimer = setTimeout(() => { if (state.anchor) scrollToOffset(state.anchor.chapter, state.anchor.offset); }, 100);
   }, true);
-  let scrollTimer = 0;
+  let scrollTimer = 0, frameQueued = false;
   viewport.addEventListener('scroll', () => {
+    // The counter and chapter readout follow the scroll live: at most one update per frame.
+    if (!frameQueued) {
+      frameQueued = true;
+      requestAnimationFrame(() => {
+        frameQueued = false;
+        if (!state.chapters.length) return;
+        const pos = firstVisibleOffset(true);
+        if (pos) updateProgress(pos);
+      });
+    }
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => { if (Date.now() - lastInput < 1500) userMoved(); else updateProgress(); }, 150);
   }, { passive: true });
@@ -468,6 +484,7 @@
   function onTap(e) {
     e.preventDefault();
     if (sheetOpen()) return;
+    clearSelection();
     const link = e.target.closest && e.target.closest('a[data-href]');
     const hit = charAt(e.clientX, e.clientY);
     if (!hit) {
@@ -495,6 +512,135 @@
 
   function clearHighlight() {
     if (window.CSS && CSS.highlights) CSS.highlights.delete('shiori-lookup');
+  }
+
+  // ── selecting text ────────────────────────────────────────────────────────
+
+  // Mirrors Sentences.kt: sentences end at 。！？!?… and closing quotes/brackets after them; a line break ends one too.
+  const TERMINAL = '。．！？!?…‥';
+  const CLOSERS = "」』）】〕》〉)]}”’\"'";
+  const endsSentenceAt = (text, i) => {
+    let k = i;
+    while (k >= 0 && CLOSERS.includes(text[k])) k--;
+    return k >= 0 && TERMINAL.includes(text[k]);
+  };
+  /** [start, end) of the sentence containing [index] in [text] ([0, 0] for empty text). */
+  function sentenceBounds(text, index) {
+    if (!text) return [0, 0];
+    const i = clamp(index, 0, text.length - 1);
+    let start = i;
+    while (start > 0) {
+      const prev = text[start - 1];
+      if (prev === '\n') break;
+      if (TERMINAL.includes(prev) || (CLOSERS.includes(prev) && start >= 2 && endsSentenceAt(text, start - 1))) break;
+      start--;
+    }
+    let end = i;
+    while (end < text.length && text[end] !== '\n' && !TERMINAL.includes(text[end])) end++;
+    while (end < text.length && TERMINAL.includes(text[end])) end++;
+    while (end < text.length && CLOSERS.includes(text[end])) end++;
+    while (start < end && /\s/.test(text[start])) start++;
+    return [start, end];
+  }
+
+  const blockOf = (node) => {
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const b = el && el.closest(BLOCKS);
+    return b && content.contains(b) ? b : content;
+  };
+
+  /** (node, offset) at ruby-free [target] in [root], as a range start (so the start of a node is not the end of the one before). */
+  function startPoint(root, target) {
+    let total = 0;
+    for (const n of textNodes(root)) {
+      if (target < total + n.data.length) return { node: n, offset: target - total };
+      total += n.data.length;
+    }
+    return pointAt(root, target);
+  }
+
+  /** The sentence around (node, offset) as a Range, or null when that is not book text. */
+  function sentenceRange(node, offset) {
+    if (node.nodeType !== Node.TEXT_NODE || !content.contains(node) || node.parentElement.closest('rt,rp')) return null;
+    const root = blockOf(node);
+    const index = offsetOf(root, node, offset);
+    if (index < 0) return null;
+    const [a, b] = sentenceBounds(blockText(root), index);
+    if (b <= a) return null;
+    const s = startPoint(root, a), e = pointAt(root, b);
+    if (!s || !e) return null;
+    const r = document.createRange();
+    r.setStart(s.node, s.offset);
+    r.setEnd(e.node, e.offset);
+    return r;
+  }
+
+  /** Grows a word selection to the whole sentence around it (never shrinks it). */
+  function expandToSentence() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
+    const cur = sel.getRangeAt(0);
+    const sr = sentenceRange(cur.startContainer, cur.startOffset);
+    if (!sr) return false;
+    const r = cur.cloneRange();
+    if (sr.compareBoundaryPoints(Range.START_TO_START, cur) < 0) r.setStart(sr.startContainer, sr.startOffset);
+    if (sr.compareBoundaryPoints(Range.END_TO_END, cur) > 0) r.setEnd(sr.endContainer, sr.endOffset);
+    sel.removeAllRanges();
+    sel.addRange(r);
+    return true;
+  }
+
+  // A long press starts the selection; the first selection it makes is expanded once. Handle drags afterwards are the
+  // reader's own and are left alone. contextmenu (long press in Android WebView) or a still press of 400 ms+ arms it.
+  let pressAt = 0, pressMoved = false, armed = false, pressX = 0, pressY = 0;
+  viewport.addEventListener('pointerdown', (e) => {
+    pressAt = Date.now(); pressMoved = false; armed = false; pressX = e.clientX; pressY = e.clientY;
+  }, { passive: true });
+  viewport.addEventListener('pointermove', (e) => {
+    if (Math.abs(e.clientX - pressX) > 10 || Math.abs(e.clientY - pressY) > 10) pressMoved = true;
+  }, { passive: true });
+  viewport.addEventListener('contextmenu', () => { armed = true; });
+  document.addEventListener('selectionchange', () => {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    if (!armed && !(pressAt && !pressMoved && Date.now() - pressAt >= 400)) return;
+    armed = false;
+    pressAt = 0;
+    expandToSentence();
+  });
+
+  /** The selected book text without furigana; blocks are separated by a line break. '' when nothing is selected. */
+  function selectedText() {
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
+    const r = sel.getRangeAt(0);
+    if (!content.contains(r.commonAncestorContainer)) return '';
+    const root = r.commonAncestorContainer.nodeType === Node.TEXT_NODE ? r.commonAncestorContainer.parentElement : r.commonAncestorContainer;
+    let out = '', lastBlock = null;
+    for (const n of textNodes(root)) {
+      if (!r.intersectsNode(n)) continue;
+      const a = n === r.startContainer ? r.startOffset : 0;
+      const b = n === r.endContainer ? r.endOffset : n.data.length;
+      if (b <= a) continue;
+      const block = blockOf(n);
+      if (lastBlock && block !== lastBlock) out += '\n';
+      lastBlock = block;
+      out += n.data.slice(a, b);
+    }
+    return out.trim();
+  }
+
+  function clearSelection() {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount) sel.removeAllRanges();
+  }
+
+  /** {text, left, top, right, bottom} (CSS px) of the selection, for the app's translation card. */
+  function selectionInfo() {
+    const text = selectedText();
+    if (!text) return JSON.stringify({ text: '' });
+    const b = window.getSelection().getRangeAt(0).getBoundingClientRect();
+    return JSON.stringify({ text, left: b.left, top: b.top, right: b.right, bottom: b.bottom });
   }
 
   function followLink(href) {
@@ -572,7 +718,6 @@
     $('settings').querySelector('button').focus();
   }
 
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const ACTIONS = {
     'size-': (s) => { s.fontSize = clamp(s.fontSize - 1, 12, 48); },
     'size+': (s) => { s.fontSize = clamp(s.fontSize + 1, 12, 48); },
@@ -681,7 +826,7 @@
       updateProgress();
       $('bookmark-btn').classList.add('set');
     },
-    next, prev, highlight, clearHighlight, flushAutoBookmark,
+    next, prev, highlight, clearHighlight, flushAutoBookmark, selectedText, selectionInfo, clearSelection,
     bookmark: () => bookmark(true),
     /** Back / B: closes a sheet, then the bars; returns false when nothing was open. */
     back() {
@@ -692,7 +837,7 @@
     toggleBars: () => toggleBars(),
     goTo: (chapter, offset) => goToChapter(chapter, { offset }),
     // For tests.
-    _state: state, _firstVisibleOffset: firstVisibleOffset, _textOf: () => blockText(content),
+    _state: state, _firstVisibleOffset: firstVisibleOffset, _sentenceBounds: sentenceBounds, _expandToSentence: expandToSentence, _textOf: () => blockText(content),
   };
   bridge.ready();
 })();

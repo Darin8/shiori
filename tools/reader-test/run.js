@@ -62,6 +62,13 @@ async function charCenter(page, ch, n = 0) {
   }, [ch, n]);
 }
 
+/** Explored characters by the plain rule (count the chapter's text before the first visible offset), for the counter to match. */
+const slowExplored = (page) => page.evaluate(() => {
+  const R = window.Reader, pos = R._firstVisibleOffset(), c = R._state.chapters[pos.chapter];
+  const re = /[^0-9A-Z○◯々-〇〻ぁ-ゖゝ-ゞァ-ヺー０-９Ａ-Ｚｦ-ﾝ\p{Radical}\p{Unified_Ideograph}]+/gimu;
+  return c.before + Array.from(c.text.slice(0, pos.offset).replace(re, '')).length;
+});
+
 const lastCall = (page, kind) => page.evaluate((k) => window.calls.filter((c) => c[0] === k).pop(), kind);
 const settle = (page) => page.waitForTimeout(400);
 const fvo = (page) => page.evaluate(() => window.Reader._firstVisibleOffset());
@@ -137,6 +144,83 @@ const counter = async (page) => {
       await page.screenshot({ path: `${shots}/${label}-bars.png` });
       await page.evaluate(() => window.Reader.toggleBars());
     }
+
+    // Selecting book text: the selection's text has no furigana, selection of ruby is off, a long press selects the sentence.
+    const sel = await page.evaluate(() => {
+      const R = window.Reader, c = R._state.chapters[0];
+      const first = c.nodes.find((n) => n.data.startsWith('吾輩は'));
+      const last = c.nodes.find((n) => n.data.startsWith('である'));
+      const r = document.createRange();
+      r.setStart(first, 0); r.setEnd(last, 3);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      const spanning = R.selectedText();
+      const raw = s.toString();
+      s.removeAllRanges();
+      const info = JSON.parse((() => { s.addRange(r); return R.selectionInfo(); })());
+      s.removeAllRanges();
+      return { spanning, raw, empty: R.selectedText(), info,
+        rtSelectable: getComputedStyle(document.querySelector('#content rt')).userSelect, textSelectable: getComputedStyle(document.getElementById('content')).userSelect,
+        barSelectable: getComputedStyle(document.getElementById('topbar')).userSelect, bounds: R._sentenceBounds('吾輩は猫である。名前はまだ無い。', 3),
+        quote: R._sentenceBounds('「行こう。」と彼は言った。', 7) };
+    });
+    check(`${label}: selectedText drops furigana across a ruby`, sel.spanning === '吾輩は猫である', JSON.stringify(sel.spanning));
+    check(`${label}: selectedText is empty without a selection`, sel.empty === '');
+    check(`${label}: selectionInfo has text and a box`, sel.info.text === '吾輩は猫である' && sel.info.right > sel.info.left && sel.info.bottom > sel.info.top, JSON.stringify(sel.info));
+    check(`${label}: book text is selectable, furigana and bars are not`, /text/.test(sel.textSelectable) && sel.rtSelectable === 'none' && sel.barSelectable === 'none', JSON.stringify([sel.textSelectable, sel.rtSelectable, sel.barSelectable]));
+    check(`${label}: sentence bounds follow Sentences.kt`, JSON.stringify(sel.bounds) === '[0,8]' && JSON.stringify(sel.quote) === '[6,13]', JSON.stringify([sel.bounds, sel.quote]));
+    const word = await page.evaluate(async () => {
+      const R = window.Reader, c = R._state.chapters[0];
+      const node = c.nodes.find((n) => n.data === '猫');
+      const pick = (n, a, b) => { const r = document.createRange(); r.setStart(n, a); r.setEnd(n, b); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+      const wait = () => new Promise((r) => setTimeout(r, 150));
+      // Long press (contextmenu, then the word selection): expanded once to the sentence.
+      document.getElementById('viewport').dispatchEvent(new Event('contextmenu', { bubbles: true }));
+      pick(node, 0, 1);
+      await wait();
+      const expanded = R.selectedText();
+      // A handle drag afterwards: not expanded again.
+      const next = c.nodes.find((n) => n.data.startsWith('である'));
+      pick(next, 0, 2);
+      await wait();
+      const dragged = R.selectedText();
+      // Without a long press nothing is expanded.
+      pick(node, 0, 1);
+      await wait();
+      const plain = R.selectedText();
+      getSelection().removeAllRanges();
+      return { expanded, dragged, plain };
+    });
+    check(`${label}: long press selects the whole sentence`, word.expanded === '吾輩は猫である。', JSON.stringify(word));
+    check(`${label}: dragging the selection afterwards is not re-expanded`, word.dragged === 'であ' && word.plain === '猫', JSON.stringify(word));
+    await page.evaluate(() => { const n = window.Reader._state.chapters[0].nodes.find((x) => x.data === '猫'); const r = document.createRange(); r.selectNodeContents(n); getSelection().addRange(r); });
+    const tp = await charCenter(page, '名');
+    await page.mouse.click(tp.x, tp.y);
+    check(`${label}: a tap clears the selection`, await page.evaluate(() => getSelection().isCollapsed));
+    if (await page.evaluate(() => !document.getElementById('topbar').classList.contains('hidden'))) await page.evaluate(() => window.Reader.toggleBars());
+
+    // The counter follows the scroll frame by frame, not only once it stops.
+    await page.evaluate(() => window.Reader.goTo(0, 0));
+    await settle(page);
+    const live = await page.evaluate(async () => {
+      const v = document.getElementById('viewport'), el = document.getElementById('counter');
+      const before = el.textContent;
+      const t0 = performance.now();
+      if (window.Reader._state.settings.vertical) v.scrollBy({ left: -v.clientWidth * 3, behavior: 'smooth' }); else v.scrollBy({ top: v.clientHeight * 3, behavior: 'smooth' });
+      let changedAt = -1;
+      while (performance.now() - t0 < 140) {
+        await new Promise((r) => requestAnimationFrame(r));
+        if (el.textContent !== before) { changedAt = Math.round(performance.now() - t0); break; }
+      }
+      const scrolling = !!document.getElementById('viewport').scrollLeft || !!v.scrollTop;
+      return { before, after: el.textContent, changedAt, scrolling };
+    });
+    check(`${label}: counter changes during a smooth scroll, before the debounce`, live.changedAt >= 0 && live.scrolling, JSON.stringify(live));
+    await page.waitForTimeout(900);
+    const cl = await counter(page);
+    check(`${label}: counter after the scroll equals the plain count`, cl.explored === (await slowExplored(page)), `${cl.text} vs ${await slowExplored(page)}`);
+
+    await page.evaluate(() => window.Reader.goTo(0, 0));
+    await settle(page);
 
     // Page forward until the chapter changes; offsets must grow monotonically.
     let last = -1, monotonic = true, pages = 0;
@@ -278,6 +362,11 @@ const counter = async (page) => {
     await fresh.evaluate((c) => window.Reader.init(c), config({ chapter: 1, offset: 150 }));
     await settle(fresh);
     const r1 = await fresh.evaluate(() => window.Reader._firstVisibleOffset());
+    {
+      const cr = await fresh.evaluate(() => document.getElementById('counter').textContent);
+      const m = /^(\d+) /.exec(cr);
+      check(`${label}: counter for a restored bookmark equals the plain count`, m && +m[1] === (await slowExplored(fresh)) && +m[1] > 0, `${cr} vs ${await slowExplored(fresh)}`);
+    }
     check(`${label}: bookmark (chapter 2, offset 150) restores to chapter 2's text`, r1.chapter === 1 && Math.abs(r1.offset - 150) < 60 &&
       (await charVisible(fresh, 1, 150)) && (await fresh.evaluate(() => document.getElementById('chapter-title').textContent)) === '第二章', JSON.stringify(r1));
     await fresh.evaluate((c) => window.Reader.init(c), config({ chapter: 2, offset: 900 }));

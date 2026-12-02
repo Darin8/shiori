@@ -39,7 +39,10 @@ body.horizontal #content { writing-mode: horizontal-tb; max-width: 46em; margin:
 #content svg { margin: auto; }
 #content a { color: inherit !important; }
 #content a[data-href] { opacity: 0.8; }
-#content ruby > rt { user-select: none; }
+#content { -webkit-user-select: text; user-select: text; }
+#content rt, #content rp, #content ruby > rt { -webkit-user-select: none; user-select: none; }
+#content ::selection { background: var(--hl); color: inherit; }
+#content rt::selection, #content rp::selection { background: transparent; }
 #content .ttu-img-parent { display: flex; justify-content: center; }
 #content p { text-indent: var(--book-content-text-intendation, 0rem); }
 #content svg, #content img { max-width: calc(100vw - 2 * var(--margin)); max-height: calc(100vh - 2 * var(--margin)); }
