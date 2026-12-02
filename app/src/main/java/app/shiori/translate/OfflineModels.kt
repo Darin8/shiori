@@ -5,6 +5,7 @@ import app.shiori.translate.bergamot.BergamotCatalog
 import app.shiori.translate.bergamot.BergamotEngine
 import app.shiori.translate.bergamot.BergamotModelManager
 import app.shiori.translate.bergamot.BergamotTranslator
+import app.shiori.translate.mnn.GemmaE2BEngine
 import app.shiori.translate.mnn.HyMt2Engine
 import app.shiori.translate.mnn.MnnTranslator
 import kotlinx.coroutines.CoroutineScope
@@ -20,14 +21,15 @@ import kotlinx.coroutines.launch
  * App-wide state of the offline translation models: which are on the phone, which are downloading and how far.
  * Lives in ShioriApp so a download keeps going when the settings dialog closes.
  *
- * Keys are Firefox Translations directions ("ja-en", "en-de") plus [HyMt2Engine.KEY] for the on-device LLM.
+ * Keys are Firefox Translations directions ("ja-en", "en-de") plus [GemmaE2BEngine.KEY] and [HyMt2Engine.KEY] for the on-device LLMs.
  */
 class OfflineModels(context: Context) {
     private val app = context.applicationContext
     val catalog = BergamotCatalog.load(app)
     val manager = BergamotModelManager(BergamotEngine.modelsRoot(app), catalog)
     private val packs: Map<String, ModelPack> =
-        catalog.directions.keys.associateWith { manager.pack(it)!! } + (HyMt2Engine.KEY to HyMt2Engine.pack(app))
+        catalog.directions.keys.associateWith { manager.pack(it)!! } +
+            (GemmaE2BEngine.KEY to GemmaE2BEngine.pack(app)) + (HyMt2Engine.KEY to HyMt2Engine.pack(app))
     private val downloader = ModelDownloader()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = HashMap<String, Job>()
@@ -60,6 +62,9 @@ class OfflineModels(context: Context) {
     /** False where Hy-MT2 can't run: not ARM, or less than [HyMt2Engine.TOTAL_RAM_FLOOR] of RAM. */
     val llmSupported: Boolean get() = HyMt2Engine.deviceOk(app)
 
+    /** False where Gemma 4 E2B can't run: not ARM, or less than [GemmaE2BEngine.TOTAL_RAM_FLOOR] of RAM. */
+    val gemmaSupported: Boolean get() = GemmaE2BEngine.deviceOk(app)
+
     val totalRam: Long get() = HyMt2Engine.totalRam(app)
 
     fun download(key: String) {
@@ -91,7 +96,7 @@ class OfflineModels(context: Context) {
         val pack = packs[key] ?: return
         scope.launch {
             // Release the loaded model first: an mmap'd file frees no disk while it is mapped.
-            if (key == HyMt2Engine.KEY) MnnTranslator.getInstance(app).unloadIfLoaded(pack.dir.absolutePath)
+            if (key == HyMt2Engine.KEY || key == GemmaE2BEngine.KEY) MnnTranslator.getInstance(app).unloadIfLoaded(pack.dir.absolutePath)
             else BergamotTranslator.getInstance(app).evictDirection(key)
             pack.delete()
             set(key, initial(pack))

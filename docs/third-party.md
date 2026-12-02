@@ -16,7 +16,9 @@
 | PlayTranslate downloader (`OnDeviceLlmDownloader.runMultiFile`, `LanguagePackStore.safeSwap`) | Adapted in `translate/ModelDownloader.kt` | GPL-3.0 |
 | PlayTranslate :mnn module and MNN fork (github.com/dominostars/MNN, branch playtranslate-android) | `mnn/` (JNI + CMake, package `com.playtranslate.mnn` kept for the JNI names); the fork is the `mnn/third-party/MNN` submodule | GPL-3.0 (PlayTranslate); MNN Apache-2.0 (Alibaba) |
 | PlayTranslate `MnnTranslator` and `HyMtChatTemplate` | Adapted in `translate/mnn/MnnTranslator.kt` and `translate/mnn/HyMtChatTemplate.kt` | GPL-3.0 |
+| PlayTranslate `GemmaE2BChatTemplate` and the default translation prompt of `LlmPromptTemplates` | Adapted in `translate/mnn/GemmaChatTemplate.kt` (the Gemma 4 envelope, system and user prose, language naming) | GPL-3.0 |
 | Hy-MT2 1.8B (Tencent), MNN conversion by starsharp06sharp (huggingface.co/starsharp06sharp/Hy-MT2-1.8B-MNN, commit 1f4534b) | Not bundled: downloaded on the phone from Hugging Face. Pinned file list in `translate/mnn/HyMt2Engine.kt` | Apache-2.0 |
+| Gemma 4 E2B Instruct (Google, google/gemma-4-E2B-it), MNN conversion by the MNN team (huggingface.co/taobao-mnn/gemma-4-E2B-it-MNN, commit ce18884) | Not bundled: downloaded on the phone from Hugging Face (2.9 GB; the vision and audio encoders are skipped). Pinned file list in `translate/mnn/GemmaE2BEngine.kt` | Apache-2.0 |
 
 Model files and SHA-256:
 

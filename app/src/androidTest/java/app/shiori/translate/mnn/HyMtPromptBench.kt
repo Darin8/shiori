@@ -120,7 +120,7 @@ class HyMtPromptBench {
 
     private fun tsv(s: String) = s.replace("\t", " ").replace("\r", "").replace("\n", "\n")
 
-    private companion object {
+    internal companion object {
         const val TAG = "HyMtBench"
 
         val PASSAGE = listOf(

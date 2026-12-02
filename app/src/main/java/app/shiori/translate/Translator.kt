@@ -21,7 +21,7 @@ data class TranslationRequest(
     val history: List<ContextRing.Pair> = emptyList(),
     /**
      * Source-language text that comes before [text] in the book, for reference only (never translated). Set by the
-     * reader; the server LLM uses it, Hy-MT2 (measured no gain, slower) and Firefox Translations ignore it. Empty for games.
+     * reader; the server LLM and Gemma 4 E2B use it, Hy-MT2 (measured no gain, slower) and Firefox Translations ignore it. Empty for games.
      */
     val context: String = "",
     /** Fixed renderings for names and terms, e.g. "ルフィ" → "Luffy". */

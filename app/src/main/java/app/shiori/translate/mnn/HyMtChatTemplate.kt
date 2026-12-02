@@ -48,4 +48,8 @@ object HyMtChatTemplate {
     fun split(text: String, target: String, context: String = ""): Pair<String, String> =
         if (context.isBlank()) systemBlock(target) to userBlock(text)
         else contextSystemBlock() to contextUserBlock(context.trim(), text, target)
+
+    /** [split] as an [MnnPrompt] ending at [EOS]. */
+    fun prompt(text: String, target: String, context: String = ""): MnnPrompt =
+        split(text, target, context).let { (system, user) -> MnnPrompt(system, user, EOS) }
 }
