@@ -8,6 +8,8 @@
 | ML Kit text-recognition-japanese 16.0.1 | ML Kit OCR engine | ML Kit terms |
 | IBM Plex Sans JP | Bundled UI fonts | SIL Open Font License 1.1 |
 | Yomitan japanese-transforms data (github.com/yomidevs/yomitan, commit ee81f8dcf13e985bb4d7961009fb49a764b4d924) | `ext/js/language/ja/japanese-transforms.js` converted to `app/src/main/assets/japanese-transforms.json` by `scripts/gen-transforms.mjs`; `language-transformer.js` logic ported to `dict/Deinflector.kt` | GPL-3.0 (repo `LICENSE`) |
+| ッツ Ebook Reader (github.com/ttu-ttu/ebook-reader, commit e7ec1d2) | `format-style-sheet.ts` and `css-parser/` bundled unchanged as `app/src/main/assets/reader/ttu-css.js`; reader typography rules, defaults, chapter wrappers and auto-bookmark behaviour copied into `assets/reader/` | BSD-3-Clause (notice in `ttu-css.js`) |
+| balanced-match 3.0.1 | Bundled in `ttu-css.js` (dependency of the ttsu CSS parser) | MIT |
 | PlayTranslate (github.com/dominostars/playtranslate, commit 8129740) | `ocr/core/FlowGraphStrategy.kt` and `CharClassCoverage.kt` ported to `layout/` with their tests; `translationlog/ContextRing.kt` and the reading-order join adapted in `translate/ContextRing.kt` and `layout/TextBlocks.kt` | GPL-3.0 |
 
 Model files and SHA-256:

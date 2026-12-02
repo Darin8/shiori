@@ -4,26 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="stylesheet" href="reader.css">
+<style id="book-style"></style>
 </head>
-<body class="dark">
+<body class="dark vertical">
 <div id="viewport"><div id="content"></div></div>
 <div id="topbar" class="bar hidden">
   <button id="back" aria-label="Back to library">‹</button>
   <div id="titles"><div id="book-title"></div><div id="chapter-title"></div></div>
   <button id="toc-btn" aria-label="Contents">目次</button>
-  <button id="smaller" aria-label="Smaller text">A−</button>
-  <button id="larger" aria-label="Larger text">A+</button>
-  <button id="direction" aria-label="Text direction">横</button>
-  <button id="font" aria-label="Font">ゴ</button>
-  <button id="theme" aria-label="Theme">◐</button>
+  <button id="bookmark-btn" aria-label="Bookmark this page">栞</button>
+  <button id="settings-btn" aria-label="Reading settings">Aa</button>
 </div>
 <div id="bottombar" class="bar hidden">
   <button id="prev-ch" aria-label="Previous chapter">前章</button>
   <div id="progress"></div>
   <button id="next-ch" aria-label="Next chapter">次章</button>
 </div>
-<div id="toc" class="hidden" role="dialog" aria-label="Contents"><div id="toc-list"></div></div>
+<div id="toc" class="sheet hidden" role="dialog" aria-label="Contents"><div class="panel" id="toc-list"></div></div>
+<div id="settings" class="sheet hidden" role="dialog" aria-label="Reading settings">
+  <div class="panel">
+    <div class="row"><span>Text size</span><span class="ctl"><button data-act="size-" aria-label="Smaller">−</button><output id="size-val"></output><button data-act="size+" aria-label="Larger">+</button></span></div>
+    <div class="row"><span>Line height</span><span class="ctl"><button data-act="line-" aria-label="Tighter">−</button><output id="line-val"></output><button data-act="line+" aria-label="Looser">+</button></span></div>
+    <div class="row"><span>Direction</span><span class="ctl seg"><button data-act="vertical" data-on="vertical">縦</button><button data-act="horizontal" data-on="horizontal">横</button></span></div>
+    <div class="row"><span>Font</span><span class="ctl seg"><button data-act="serif" data-on="serif">明朝</button><button data-act="sans" data-on="sans">ゴシック</button></span></div>
+    <div class="row"><span>Theme</span><span class="ctl seg"><button data-act="dark" data-on="dark">Dark</button><button data-act="light" data-on="light">Light</button></span></div>
+    <div class="row"><span>Auto bookmark</span><span class="ctl seg"><button data-act="auto-on" data-on="auto-on">On</button><button data-act="auto-off" data-on="auto-off">Off</button></span></div>
+    <div class="row" id="auto-time-row"><span>Bookmark after</span><span class="ctl"><button data-act="time-" aria-label="Sooner">−</button><output id="time-val"></output><button data-act="time+" aria-label="Later">+</button></span></div>
+  </div>
+</div>
 <div id="message" class="hidden"></div>
+<script src="ttu-css.js"></script>
 <script src="reader.js"></script>
 </body>
 </html>

@@ -124,6 +124,12 @@ class ReaderActivity : Activity() {
         web.loadUrl("$ASSETS_ORIGIN/reader/reader.html")
     }
 
+    override fun onPause() {
+        // A page about to be auto-bookmarked is saved now rather than lost.
+        if (::web.isInitialized) web.evaluateJavascript("Reader.flushAutoBookmark && Reader.flushAutoBookmark()", null)
+        super.onPause()
+    }
+
     override fun onDestroy() {
         scope.cancel()
         io.shutdown()
@@ -156,7 +162,8 @@ class ReaderActivity : Activity() {
         if (k == KeyEvent.KEYCODE_BUTTON_Y || k == KeyEvent.KEYCODE_MENU) { js("Reader.toggleBars()"); return true }
         // With the bars open the D-pad moves between their buttons inside the page.
         if (barsShown) {
-            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B) { js("Reader.toggleBars()"); return true }
+            // Closes the settings or contents sheet first, then the bars.
+            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B) { js("Reader.back()"); return true }
             return super.dispatchKeyEvent(event)
         }
         val forward = when (k) {
@@ -184,6 +191,7 @@ class ReaderActivity : Activity() {
         put("base", "$BOOK_ORIGIN/")
         put("title", record.title)
         put("spine", JsonArray(book.spine.map { JsonPrimitive(it.href) }))
+        put("styles", JsonArray(book.stylesheets.map { JsonPrimitive(it) }))
         put("toc", JsonArray(book.toc.map { t ->
             buildJsonObject {
                 put("title", t.title); put("spineIndex", t.spineIndex); put("depth", t.depth)
@@ -202,6 +210,7 @@ class ReaderActivity : Activity() {
         @JavascriptInterface fun tap(text: String, index: Int, left: Float, top: Float, right: Float, bottom: Float) =
             main.post { onTap(text, index, RectF(left, top, right, bottom)) }
 
+        /** The bookmark (where the book reopens), set by the 栞 button or by auto bookmark. */
         @JavascriptInterface fun progress(chapter: Int, offset: Int, fraction: Double) {
             io.execute { app.library.savePosition(record.id, ReadingPosition(chapter, offset, fraction.coerceIn(0.0, 1.0))) }
         }

@@ -1,7 +1,11 @@
 /*
  * Shiori reader. The app serves the book at BOOK_BASE and this page from assets; it calls Reader.init(...) once and
  * Reader.next()/prev()/highlight()/clearHighlight() afterwards. Everything the app needs back goes through
- * window.ShioriBridge (an @JavascriptInterface): ready, tap, progress, saveSettings, close, bars.
+ * window.ShioriBridge (an @JavascriptInterface): ready, tap, progress (= save bookmark), saveSettings, close, bars.
+ *
+ * Book styling follows ッツ Ebook Reader: the book's stylesheets are combined and run through ttsu's formatter
+ * (ttu-css.js), and each chapter is wrapped the way ttsu wraps it. Bookmarks follow ttsu too: the bookmark is where the
+ * book reopens; the 栞 button sets it, and auto bookmark sets it once a page has been left alone for a few seconds.
  *
  * Text offsets everywhere are counts of characters in the chapter's text with ruby readings (<rt>, <rp>) left out,
  * so a position survives font, size and direction changes.
@@ -18,12 +22,15 @@
 
   const BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dd,dt,figcaption,section,article,body';
   const DROP = 'script,style,link,meta,iframe,object,embed,noscript,form,input,button,audio,video';
+  const SHEETS = ['toc', 'settings'];
 
   const state = {
     base: '', spine: [], toc: [], title: '',
     chapter: 0, loading: false,
-    settings: { vertical: true, fontSize: 22, theme: 'dark', sans: false },
+    // ttsu's defaults: 20px, line height 1.65, auto bookmark after 3 s.
+    settings: { vertical: true, fontSize: 20, lineHeight: 1.65, theme: 'dark', sans: false, autoBookmark: true, autoBookmarkTime: 3 },
     lastTap: null, // { block, index }
+    bookmark: null, // { chapter, offset }
   };
 
   // ── text model ────────────────────────────────────────────────────────────
@@ -88,8 +95,10 @@
     let doc = new DOMParser().parseFromString(src, 'application/xhtml+xml');
     if (doc.querySelector('parsererror')) doc = new DOMParser().parseFromString(src, 'text/html');
     const body = doc.body || doc.querySelector('body') || doc.documentElement;
+    const htmlClass = (doc.documentElement && doc.documentElement.getAttribute('class')) || '';
+    const bodyClass = body.getAttribute('class') || '';
+    const bodyId = body.getAttribute('id') || '';
     body.querySelectorAll(DROP).forEach((e) => e.remove());
-    body.querySelectorAll('[style]').forEach((e) => e.removeAttribute('style'));
     body.querySelectorAll('img[src]').forEach((e) => e.setAttribute('src', abs(e.getAttribute('src'), url)));
     body.querySelectorAll('image').forEach((e) => {
       for (const attr of ['href', 'xlink:href']) {
@@ -102,9 +111,36 @@
       e.setAttribute('data-href', abs(e.getAttribute('href'), url));
       e.removeAttribute('href');
     });
+    // ttsu's wrappers: the book's html/body classes (and body id) live on divs, so class-based book CSS still matches.
+    const bodyDiv = document.createElement('div');
+    bodyDiv.className = ('ttu-book-body-wrapper ' + bodyClass).trim();
+    if (bodyId) bodyDiv.id = bodyId;
+    for (const child of Array.from(body.childNodes)) bodyDiv.appendChild(document.importNode(child, true));
+    const htmlDiv = document.createElement('div');
+    htmlDiv.className = ('ttu-book-html-wrapper ' + htmlClass).trim();
+    htmlDiv.appendChild(bodyDiv);
+    if (!bodyDiv.textContent.trim()) { htmlDiv.classList.add('ttu-no-text'); bodyDiv.classList.add('ttu-no-text'); }
     const frag = document.createDocumentFragment();
-    for (const child of Array.from(body.childNodes)) frag.appendChild(document.importNode(child, true));
+    frag.appendChild(htmlDiv);
     return frag;
+  }
+
+  /** The book's stylesheets, combined, with url() made absolute, formatted and scoped by ttsu's formatter. */
+  async function loadBookStyles(paths) {
+    let css = '';
+    for (const p of paths || []) {
+      const url = state.base + p.split('/').map(encodeURIComponent).join('/');
+      try {
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const text = await res.text();
+        css += text.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, ref) =>
+          ref.startsWith('data:') ? m : 'url("' + abs(ref, url) + '")') + '\n';
+      } catch (e) { /* a missing stylesheet must not stop the book */ }
+    }
+    let formatted = '';
+    try { formatted = css && window.TtuCss ? TtuCss.formatBookCss(css, '#content') : ''; } catch (e) { formatted = ''; }
+    $('book-style').textContent = formatted;
   }
 
   async function showChapter(i, at /* {offset} | {end:true} | {fragment} */) {
@@ -120,7 +156,7 @@
       else if (at && at.fragment) scrollToFragment(at.fragment);
       else scrollToOffset(at && at.offset ? at.offset : 0);
       updateBars();
-      reportProgress();
+      updateProgress();
       return true;
     } catch (e) {
       flash('Could not open this chapter: ' + e.message);
@@ -141,7 +177,7 @@
   // ── geometry and paging ───────────────────────────────────────────────────
 
   const vertical = () => state.settings.vertical;
-  const linePx = () => state.settings.fontSize * 1.85;
+  const linePx = () => state.settings.fontSize * state.settings.lineHeight;
 
   /** How far into the chapter the viewport is, 0..1. Vertical scrollLeft runs from 0 to negative. */
   function scrolled() {
@@ -166,14 +202,14 @@
     clearHighlight();
     if (atEnd()) { if (state.chapter < state.spine.length - 1) await showChapter(state.chapter + 1, { offset: 0 }); else flash('End of book'); }
     else step(1);
-    reportProgressSoon();
+    userMoved();
   }
 
   async function prev() {
     clearHighlight();
     if (atStart()) { if (state.chapter > 0) await showChapter(state.chapter - 1, { end: true }); }
     else step(-1);
-    reportProgressSoon();
+    userMoved();
   }
 
   function scrollToEnd() {
@@ -208,7 +244,7 @@
   /** Ruby-free offset of the first character at the reading start of the viewport. */
   function firstVisibleOffset() {
     // The bars and dialogs sit over the text; take them out of hit-testing while probing.
-    const overlays = [$('topbar'), $('bottombar'), $('toc'), $('message')];
+    const overlays = [$('topbar'), $('bottombar'), $('toc'), $('settings'), $('message')];
     overlays.forEach((e) => { e.style.visibility = 'hidden'; });
     try { return probeFirstVisible(); } finally { overlays.forEach((e) => { e.style.visibility = ''; }); }
   }
@@ -241,14 +277,53 @@
     return 0;
   }
 
-  let progressTimer = 0;
-  function reportProgressSoon() { clearTimeout(progressTimer); progressTimer = setTimeout(reportProgress, 250); }
-  function reportProgress() {
-    const fraction = (state.chapter + scrolled()) / Math.max(1, state.spine.length);
-    $('progress').textContent = Math.round(fraction * 100) + '%  ·  ' + (state.chapter + 1) + ' / ' + state.spine.length;
-    bridge.progress(state.chapter, firstVisibleOffset(), fraction);
+  // ── progress and bookmarks ────────────────────────────────────────────────
+
+  const fraction = () => (state.chapter + scrolled()) / Math.max(1, state.spine.length);
+
+  /** The bottom bar's position readout (live; the bookmark is saved separately). */
+  function updateProgress() {
+    $('progress').textContent = Math.round(fraction() * 100) + '%  ·  ' + (state.chapter + 1) + ' / ' + state.spine.length;
   }
-  viewport.addEventListener('scroll', reportProgressSoon, { passive: true });
+
+  /** Saves the current page as the bookmark, where the book reopens. */
+  function bookmark(manual) {
+    clearTimeout(autoTimer);
+    autoTimer = 0;
+    const offset = firstVisibleOffset();
+    state.bookmark = { chapter: state.chapter, offset };
+    bridge.progress(state.chapter, offset, fraction());
+    $('bookmark-btn').classList.add('set');
+    if (manual) flash('Bookmarked');
+  }
+
+  /** A page change the reader caused. With auto bookmark on, the page becomes the bookmark once left alone. */
+  let autoTimer = 0;
+  function userMoved() {
+    updateProgress();
+    $('bookmark-btn').classList.remove('set');
+    clearTimeout(autoTimer);
+    autoTimer = 0;
+    if (state.settings.autoBookmark) {
+      autoTimer = setTimeout(() => bookmark(false), Math.max(0, state.settings.autoBookmarkTime) * 1000);
+    }
+  }
+
+  /** The app is going to the background: don't lose a page that was about to be auto-bookmarked. */
+  function flushAutoBookmark() {
+    if (autoTimer) bookmark(false);
+  }
+
+  // Scrolls by swipe or wheel are the reader's; scrolls the page makes itself (restoring, relayout) are not.
+  let lastInput = 0;
+  for (const ev of ['touchstart', 'touchmove', 'wheel', 'pointerdown']) {
+    viewport.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true });
+  }
+  let scrollTimer = 0;
+  viewport.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => { if (Date.now() - lastInput < 1500) userMoved(); else updateProgress(); }, 150);
+  }, { passive: true });
 
   // ── taps, lookup and highlight ────────────────────────────────────────────
 
@@ -277,9 +352,11 @@
     return null;
   }
 
+  const sheetOpen = () => SHEETS.some((id) => !$(id).classList.contains('hidden'));
+
   function onTap(e) {
     e.preventDefault();
-    if (!$('toc').classList.contains('hidden')) return;
+    if (sheetOpen()) return;
     const link = e.target.closest && e.target.closest('a[data-href]');
     const hit = charAt(e.clientX, e.clientY);
     if (!hit) {
@@ -314,8 +391,8 @@
     const path = decodeURIComponent(href.slice(state.base.length).split('#')[0]);
     const frag = href.includes('#') ? href.split('#')[1] : null;
     const i = state.spine.indexOf(path);
-    if (i === state.chapter && frag) { scrollToFragment(frag); reportProgressSoon(); }
-    else if (i >= 0) showChapter(i, { fragment: frag });
+    if (i === state.chapter && frag) { scrollToFragment(frag); userMoved(); }
+    else if (i >= 0) showChapter(i, { fragment: frag }).then((ok) => ok && userMoved());
   }
 
   // ── bars, contents, settings ──────────────────────────────────────────────
@@ -338,8 +415,6 @@
   function updateBars() {
     $('book-title').textContent = state.title;
     $('chapter-title').textContent = chapterTitle();
-    $('direction').textContent = vertical() ? '横' : '縦';
-    $('font').textContent = state.settings.sans ? '明' : 'ゴ';
     $('prev-ch').disabled = state.chapter === 0;
     $('next-ch').disabled = state.chapter >= state.spine.length - 1;
   }
@@ -360,7 +435,7 @@
         ev.stopPropagation();
         $('toc').classList.add('hidden');
         toggleBars(false);
-        showChapter(t.spineIndex, { fragment: t.fragment });
+        showChapter(t.spineIndex, { fragment: t.fragment }).then((ok) => ok && userMoved());
       });
       list.appendChild(b);
     }
@@ -369,17 +444,53 @@
     (current || list.firstChild)?.focus();
     current?.scrollIntoView({ block: 'center' });
   }
-  $('toc').addEventListener('click', (e) => { if (e.target.id === 'toc') $('toc').classList.add('hidden'); });
+  for (const id of SHEETS) $(id).addEventListener('click', (e) => { if (e.target.id === id) $(id).classList.add('hidden'); });
+
+  function renderSettings() {
+    const s = state.settings;
+    $('size-val').textContent = s.fontSize + 'px';
+    $('line-val').textContent = s.lineHeight.toFixed(2);
+    $('time-val').textContent = s.autoBookmarkTime + 's';
+    $('auto-time-row').classList.toggle('hidden', !s.autoBookmark);
+    const on = new Set([s.vertical ? 'vertical' : 'horizontal', s.sans ? 'sans' : 'serif', s.theme, s.autoBookmark ? 'auto-on' : 'auto-off']);
+    document.querySelectorAll('#settings [data-on]').forEach((b) => b.classList.toggle('on', on.has(b.dataset.on)));
+  }
+
+  function showSettings() {
+    renderSettings();
+    $('settings').classList.remove('hidden');
+    $('settings').querySelector('button').focus();
+  }
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const ACTIONS = {
+    'size-': (s) => { s.fontSize = clamp(s.fontSize - 1, 12, 48); },
+    'size+': (s) => { s.fontSize = clamp(s.fontSize + 1, 12, 48); },
+    'line-': (s) => { s.lineHeight = clamp(Math.round((s.lineHeight - 0.05) * 100) / 100, 1.2, 2.5); },
+    'line+': (s) => { s.lineHeight = clamp(Math.round((s.lineHeight + 0.05) * 100) / 100, 1.2, 2.5); },
+    vertical: (s) => { s.vertical = true; },
+    horizontal: (s) => { s.vertical = false; },
+    serif: (s) => { s.sans = false; },
+    sans: (s) => { s.sans = true; },
+    dark: (s) => { s.theme = 'dark'; },
+    light: (s) => { s.theme = 'light'; },
+    'auto-on': (s) => { s.autoBookmark = true; },
+    'auto-off': (s) => { s.autoBookmark = false; clearTimeout(autoTimer); autoTimer = 0; },
+    'time-': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime - 1, 1, 30); },
+    'time+': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime + 1, 1, 30); },
+  };
 
   /** Re-lays the page out, keeping the reader on the same character. */
   function applySettings(save, keep = content.childNodes.length ? firstVisibleOffset() : 0) {
     const s = state.settings;
     document.body.className = [s.vertical ? 'vertical' : 'horizontal', s.theme, s.sans ? 'sans' : ''].join(' ').trim();
     document.documentElement.style.setProperty('--font-size', s.fontSize + 'px');
+    document.documentElement.style.setProperty('--line', String(s.lineHeight));
     updateBars();
+    renderSettings();
     if (content.childNodes.length) scrollToOffset(keep);
     if (save) bridge.saveSettings(JSON.stringify(s));
-    reportProgressSoon();
+    updateProgress();
   }
 
   const button = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
@@ -391,13 +502,12 @@
     fn(state.settings);
     applySettings(true, keep);
   };
-  button('smaller', change((s) => { s.fontSize = Math.max(12, s.fontSize - 2); }));
-  button('larger', change((s) => { s.fontSize = Math.min(48, s.fontSize + 2); }));
-  button('direction', change((s) => { s.vertical = !s.vertical; }));
-  button('font', change((s) => { s.sans = !s.sans; }));
-  button('theme', change((s) => { s.theme = s.theme === 'dark' ? 'light' : 'dark'; }));
-  button('prev-ch', () => showChapter(state.chapter - 1, { offset: 0 }));
-  button('next-ch', () => showChapter(state.chapter + 1, { offset: 0 }));
+  button('bookmark-btn', () => bookmark(true));
+  button('settings-btn', showSettings);
+  document.querySelectorAll('#settings [data-act]').forEach((b) =>
+    b.addEventListener('click', (e) => { e.stopPropagation(); change(ACTIONS[b.dataset.act])(); }));
+  button('prev-ch', () => showChapter(state.chapter - 1, { offset: 0 }).then((ok) => ok && userMoved()));
+  button('next-ch', () => showChapter(state.chapter + 1, { offset: 0 }).then((ok) => ok && userMoved()));
 
   let flashTimer = 0;
   function flash(text) {
@@ -410,8 +520,11 @@
 
   // Keyboard (desktop testing; the app forwards gamepad keys as next/prev itself).
   document.addEventListener('keydown', (e) => {
-    if (barsShown() || !$('toc').classList.contains('hidden')) {
-      if (e.key === 'Escape') { $('toc').classList.add('hidden'); toggleBars(false); }
+    if (barsShown() || sheetOpen()) {
+      if (e.key === 'Escape') {
+        if (sheetOpen()) SHEETS.forEach((id) => $(id).classList.add('hidden'));
+        else toggleBars(false);
+      }
       return;
     }
     const fwd = vertical() ? ['ArrowLeft', 'PageDown', ' '] : ['ArrowDown', 'PageDown', ' '];
@@ -423,16 +536,30 @@
   // ── entry points for the app ──────────────────────────────────────────────
 
   window.Reader = {
-    /** config: {base, spine:[path], toc:[{title,spineIndex,fragment,depth}], title, chapter, offset, settings} */
+    /**
+     * config: {base, spine:[path], styles:[path], toc:[{title,spineIndex,fragment,depth}], title,
+     *          chapter, offset (the bookmark), settings}
+     */
     async init(config) {
       Object.assign(state, {
         base: config.base, spine: config.spine, toc: config.toc || [], title: config.title || '',
       });
       Object.assign(state.settings, config.settings || {});
       applySettings(false);
-      await showChapter(Math.min(config.chapter || 0, state.spine.length - 1), { offset: config.offset || 0 });
+      await loadBookStyles(config.styles);
+      const chapter = Math.min(config.chapter || 0, state.spine.length - 1);
+      state.bookmark = { chapter, offset: config.offset || 0 };
+      await showChapter(chapter, { offset: config.offset || 0 });
+      $('bookmark-btn').classList.add('set');
     },
-    next, prev, highlight, clearHighlight,
+    next, prev, highlight, clearHighlight, flushAutoBookmark,
+    bookmark: () => bookmark(true),
+    /** Back / B: closes a sheet, then the bars; returns false when nothing was open. */
+    back() {
+      if (sheetOpen()) { SHEETS.forEach((id) => $(id).classList.add('hidden')); return true; }
+      if (barsShown()) { toggleBars(false); return true; }
+      return false;
+    },
     toggleBars: () => toggleBars(),
     goTo: (chapter, offset) => showChapter(chapter, { offset }),
     // For tests.
