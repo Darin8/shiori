@@ -34,7 +34,7 @@ class PopupSnapshotTest {
             matched, reasons, listOf(jpdb),
         )
 
-    private val results = mapOf(
+    private var results = mapOf(
         "tagg" to listOf(
             result("タッグ", "タッグ", fixture("taggu")), result("タグ", "タグ", fixture("taggu")),
             result("荷札", "にふだ", fixture("taggu")), result("札", "ふだ", fixture("taggu")),
@@ -164,5 +164,109 @@ class PopupSnapshotTest {
         render("tagg"); render("tasukaru"); render("owaru"); render("long"); render("longword")
         render("owaru", AddState.UNAVAILABLE, "AnkiDroid not installed")
         File(System.getProperty("popup.out") ?: "build/popup", "popup-owaru.png").let { assertTrue(it.length() > 1000) }
+    }
+
+    // ── per-sense dictionaries (one row per sense) ──────────────────────────────────────────────────
+
+    private fun senseRow(number: Int, tags: String, vararg lines: String, expr: String = "猫", reading: String = "ねこ"): TermEntry {
+        val li = lines.joinToString(",") { """{"tag":"li","content":"$it"}""" }
+        val json = """[{"type":"structured-content","content":{"tag":"ul","data":{"content":"glossary"},"content":[$li]}}]"""
+        return TermEntry(expr, reading, emptySet(), 1999801 - number, json, 1, "JMdict [2026-11-11]", tags.split(' ').filter { it.isNotEmpty() })
+    }
+
+    private fun formsRow() = TermEntry("猫", "ねこ", emptySet(), 1999790, """["猫（★）","ネコ"]""", 1, "JMdict [2026-11-11]", listOf("forms"))
+
+    private fun sensesResult(rows: List<TermEntry>) = LookupResult(rows.first(), "猫", emptyList(), listOf(jpdb), rows)
+
+    private fun views(v: View): List<View> =
+        listOf(v) + ((v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).flatMap { views(g.getChildAt(it)) } } ?: emptyList())
+
+    private fun texts(v: View) = views(v).filterIsInstance<android.widget.TextView>().map { it.text.toString() }
+
+    private fun layoutPopup(p: EntryPopup, w: Int = 1280, h: Int = 960): View {
+        p.view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.AT_MOST))
+        p.view.layout(0, 0, p.view.measuredWidth, p.view.measuredHeight)
+        return p.view
+    }
+
+    @Test fun senseRowsAreNumberedWithTheirTagsAndTheFormsRowIsOneLine() {
+        val rows = listOf(
+            senseRow(1, "1 n", "cat (esp. the domestic cat, Felis catus)", "feline"), senseRow(2, "2 n", "shamisen"),
+            senseRow(3, "3 n", "geisha"), senseRow(4, "4 n abbr", "wheelbarrow"), formsRow(),
+        )
+        val v = layoutPopup(EntryPopup(ctx, listOf(sensesResult(rows)), AddState.READY, onAdd = {}))
+        val t = texts(v)
+        assertTrue(t.toString(), listOf("1.", "2.", "3.", "4.").all { it in t })
+        assertTrue(t.toString(), t.any { it == "n  cat (esp. the domestic cat, Felis catus); feline" })
+        assertTrue(t.toString(), t.any { it.startsWith("n abbr") && it.endsWith("wheelbarrow") })
+        assertTrue(t.toString(), t.any { it == "Also written: 猫（★）, ネコ" })
+        assertTrue(t.toString(), t.none { it == "forms" || it == "5." })
+    }
+
+    @Test fun aLoneSenseHasNoNumberAndAJitendexEntryLooksAsBefore() {
+        val lone = layoutPopup(EntryPopup(ctx, listOf(sensesResult(listOf(senseRow(1, "1 n", "cat"), formsRow()))), AddState.READY, onAdd = {}))
+        assertTrue(texts(lone).toString(), texts(lone).none { it == "1." })
+        assertTrue(texts(lone).any { it.endsWith("cat") })
+        val jitendex = layoutPopup(EntryPopup(ctx, results.getValue("owaru"), AddState.READY, onAdd = {}))
+        assertTrue(texts(jitendex).toString(), "1." in texts(jitendex))
+    }
+
+    private fun longResult() = sensesResult(
+        (1..40).map { senseRow(it, "$it v5 vt", "sense number $it with a fairly long gloss text that wraps over more than one line of the card", "and another gloss") } + formsRow(),
+    )
+
+    @Test fun aVeryLongEntryStaysWithinItsCapAndOnlyTheDefinitionsScroll() {
+        val shadow = (EntryPopup.SHADOW_PAD_DP * ctx.resources.displayMetrics.density).toInt()
+        val p = EntryPopup(ctx, listOf(longResult()), AddState.READY, onAdd = {})
+        val v = layoutPopup(p)
+        assertTrue("${v.measuredHeight}", v.measuredHeight <= (960 * 0.55f).toInt() + 2 * shadow + 1)
+        val scroll = views(v).filterIsInstance<android.widget.ScrollView>().single()
+        assertTrue("definitions overflow", scroll.getChildAt(0).measuredHeight > scroll.height)
+        assertTrue(scroll.canScrollVertically(1))
+        assertTrue(scroll.isVerticalFadingEdgeEnabled && scroll.isVerticalScrollBarEnabled)
+        // The senses are inside the scrolling view, the headword, Add and the pager are outside it.
+        val inside = views(scroll)
+        val outside = views(v) - inside.toSet()
+        assertTrue(inside.filterIsInstance<android.widget.TextView>().any { it.text.toString() == "40." })
+        // "40." must fit its column or it runs into the tags beside it.
+        inside.filterIsInstance<android.widget.TextView>().filter { it.text.toString() == "40." }.forEach {
+            assertTrue("${it.measuredWidth} < ${it.paint.measureText("40.")}", it.measuredWidth >= it.paint.measureText("40."))
+        }
+        assertTrue(outside.any { it is RubyView })
+        assertTrue(outside.filterIsInstance<android.widget.TextView>().any { it.text.toString() == "Add" })
+        assertTrue(outside.none { it is android.widget.TextView && it.text.toString() == "1." })
+
+        // A cap from the placement (the room above or below the word) shrinks the card further, not the header.
+        p.limitHeight(400)
+        layoutPopup(p)
+        assertTrue("${p.view.measuredHeight}", p.view.measuredHeight <= 400)
+        assertTrue(scroll.height > 0)
+        p.limitHeight(null)
+        layoutPopup(p)
+        assertTrue(p.view.measuredHeight > 400)
+    }
+
+    @Test fun theDpadScrollsTheDefinitionsOnlyWhileTheyOverflow() {
+        val long = EntryPopup(ctx, listOf(longResult()), AddState.READY, onAdd = {})
+        layoutPopup(long)
+        assertTrue(long.onKey(android.view.KeyEvent.KEYCODE_DPAD_DOWN))
+        val short = EntryPopup(ctx, listOf(sensesResult(listOf(senseRow(1, "1 n", "cat"), senseRow(2, "2 n", "dog")))), AddState.READY, onAdd = {})
+        layoutPopup(short)
+        assertTrue(!short.onKey(android.view.KeyEvent.KEYCODE_DPAD_DOWN) && !short.onKey(android.view.KeyEvent.KEYCODE_DPAD_UP))
+        // Up at the top of a long entry has nothing to scroll, so the key is left to the page.
+        val fresh = EntryPopup(ctx, listOf(longResult()), AddState.READY, onAdd = {})
+        layoutPopup(fresh)
+        assertTrue(!fresh.onKey(android.view.KeyEvent.KEYCODE_DPAD_UP))
+    }
+
+    @Test fun rendersMultiSenseShapes() {
+        results = results + mapOf(
+            "senses" to listOf(sensesResult(listOf(
+                senseRow(1, "1 n", "cat (esp. the domestic cat, Felis catus)", "feline"), senseRow(2, "2 n", "shamisen"),
+                senseRow(3, "3 n", "geisha"), senseRow(4, "4 n abbr", "wheelbarrow"), formsRow(),
+            ))),
+            "senseslong" to listOf(longResult()),
+        )
+        render("senses"); render("senseslong")
     }
 }

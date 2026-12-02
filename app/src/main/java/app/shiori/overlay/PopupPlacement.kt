@@ -45,6 +45,19 @@ fun placePopup(
     }
 }
 
+/**
+ * Most height (px) a popup next to [word] may take without covering the word or leaving the frame: the larger of the
+ * free bands above and below it ([placePopup] then puts it below, else above). When both bands are under [minBand] the
+ * popup goes beside the word, so only the frame limits it. Depends only on the word, never on the popup, so it is
+ * stable while the popup's own height changes.
+ */
+fun popupHeightCap(frameH: Int, word: Box, margin: Int = POPUP_MARGIN_PX, gap: Int = GAP_PX, minBand: Int = MIN_BAND_PX): Int {
+    val below = (frameH - margin - (word.bottom + gap)).toInt()
+    val above = (word.top - gap - margin).toInt()
+    val band = maxOf(below, above)
+    return if (band >= minBand) band else (frameH - 2 * margin).coerceAtLeast(1)
+}
+
 /** A straight line in the same pixel space as the boxes it joins. */
 data class Leader(val x1: Float, val y1: Float, val x2: Float, val y2: Float)
 

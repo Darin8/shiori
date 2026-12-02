@@ -2,12 +2,35 @@ package app.shiori.dict
 
 import java.text.Normalizer
 
+/**
+ * One word of one dictionary. [entry] is its first sense (headword, reading, rules, score); [senses] are all the rows
+ * of the word in that dictionary, ordered by [orderSenses]: a per-sense dictionary like JMdict has one row per sense,
+ * a dictionary that keeps the senses in one row has `listOf(entry)`.
+ */
 data class LookupResult(
     val entry: TermEntry,
     val matched: String,
     val reasons: List<String>,
     val frequencies: List<Frequency>,
+    val senses: List<TermEntry> = listOf(entry),
 )
+
+/** The `forms` row of a yomitan JMdict word: its glossary lists the alternative spellings, it is not a sense. */
+val TermEntry.isFormsRow: Boolean get() = "forms" in definitionTags
+
+/** Number of the sense a row is (the leading number of its definition tags: "1 n", "2 n abbr"), null if it has none. */
+val TermEntry.senseNumber: Int? get() = definitionTags.firstNotNullOfOrNull { it.toIntOrNull() }
+
+/**
+ * Rows of one word in sense order: by sense number, then score descending (each sense's score is one lower than the
+ * previous), then the order given (database order); the `forms` row last.
+ */
+fun orderSenses(rows: List<TermEntry>): List<TermEntry> =
+    rows.sortedWith(
+        compareBy<TermEntry> { it.isFormsRow }
+            .thenBy { it.senseNumber ?: Int.MAX_VALUE }
+            .thenByDescending { it.score },
+    )
 
 /** Longest-match dictionary lookup from a tapped character, like Yomitan's scan. */
 class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector) {
@@ -37,35 +60,55 @@ class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector)
         if (texts.isEmpty()) return emptyList()
 
         val byText = pairs.groupBy { it.second.text }
-        val best = LinkedHashMap<List<Any>, Hit>()
-        for (entry in db.findTerms(texts)) {
+        // The rows of one word in one dictionary (a sense per row in JMdict) are one result. Each row's best match
+        // decides which rows count: the word's hit is its best row's, and its senses are the rows that matched equally
+        // well (same length, same number of deinflection steps). The `forms` row is attached whatever it matched.
+        class Word(var best: Hit, val forms: List<TermEntry>) { val hits = ArrayList<Hit>() }
+        val words = LinkedHashMap<List<Any>, Word>()
+        val terms = db.findTerms(texts)
+        fun keyOf(e: TermEntry) = listOf(e.dictionary, e.expression, e.reading, e.sequence)
+        val formsRows = terms.filter { it.isFormsRow }.groupBy { keyOf(it) }
+        for (entry in terms) {
+            if (entry.isFormsRow) continue
+            var rowBest: Hit? = null
             for (text in setOf(entry.expression, entry.reading)) {
                 for ((matched, d) in byText[text].orEmpty()) {
                     if (!deinflector.rulesMatch(d.rules, entry.rules)) continue
-                    val key = listOf(entry.dictionary, entry.expression, entry.reading, entry.sequence)
-                    val old = best[key]
                     val hit = Hit(entry, matched, d.reasons, d.text == entry.expression)
-                    if (old == null || better(hit, old)) best[key] = hit
+                    if (rowBest == null || better(hit, rowBest)) rowBest = hit
                 }
             }
+            if (rowBest == null) continue
+            val w = words.getOrPut(keyOf(entry)) { Word(rowBest, formsRows[keyOf(entry)].orEmpty()) }
+            if (better(rowBest, w.best)) w.best = rowBest
+            w.hits += rowBest
+        }
+        val best = LinkedHashMap<List<Any>, Pair<Hit, List<TermEntry>>>()
+        for ((key, w) in words) {
+            val top = w.best
+            val rows = w.hits.filter { it.matched.length == top.matched.length && it.reasons.size == top.reasons.size }
+                .map { it.entry }
+            val senses = orderSenses(rows + w.forms)
+            val first = senses.first()
+            best[key] = Hit(first, top.matched, top.reasons, top.exact) to senses
         }
 
         // Order follows Yomitan's Translator._sortTermDictionaryEntries (ee81f8d, ext/js/language/translator.js)
         // with no sort-frequency dictionary: source length desc, fewer inflection steps, exact headword match,
         // score desc. Frequency rank is only the final tie-break, then headword and sequence for stability.
-        val ranked = best.values.map { h -> h to db.frequencies(h.entry.expression, h.entry.reading) }
+        val ranked = best.values.map { (h, senses) -> Triple(h, senses, db.frequencies(h.entry.expression, h.entry.reading)) }
         return ranked
             .sortedWith(
-                compareByDescending<Pair<Hit, List<Frequency>>> { it.first.matched.length }
+                compareByDescending<Triple<Hit, List<TermEntry>, List<Frequency>>> { it.first.matched.length }
                     .thenBy { it.first.reasons.size }
                     .thenByDescending { it.first.exact }
                     .thenBy { it.first.entry.dictionaryIndex }
                     .thenByDescending { it.first.entry.score }
-                    .thenBy { p -> p.second.minOfOrNull { it.value } ?: Int.MAX_VALUE }
+                    .thenBy { p -> p.third.minOfOrNull { it.value } ?: Int.MAX_VALUE }
                     .thenBy { it.first.entry.expression }
                     .thenBy { it.first.entry.sequence }
             )
-            .map { (h, freqs) -> LookupResult(h.entry, h.matched, h.reasons, freqs) }
+            .map { (h, senses, freqs) -> LookupResult(h.entry, h.matched, h.reasons, freqs, senses) }
     }
 
     private fun better(a: Hit, b: Hit) = when {

@@ -3,14 +3,6 @@ package app.shiori.dict
 import app.shiori.overlay.glossaryDefinitionLines
 import app.shiori.overlay.glossaryPlainLines
 import app.shiori.overlay.glossarySenses
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** From this score a JMdict word counts as common (1999800: news1/ichi1/spec1/gai1 etc.); 999800 is "somewhat common". */
 const val COMMON_BASE = 1_000_000
@@ -270,38 +262,37 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
         return ranked.filter { seenWords.add(it.expression to it.reading) }.take(limit)
     }
 
+    /** The word's senses per dictionary entry (dictionary, sequence), dictionary order, each in [orderSenses] order. */
+    private fun senseGroups(expression: String, reading: String): List<List<TermEntry>> =
+        dict.termsOf(expression, reading).groupBy { it.dictionary to it.sequence }.values
+            .map { orderSenses(it) }
+            .sortedBy { it.first().dictionaryIndex }
+
     /** Parts of speech and the first glosses of [hit], from the first enabled dictionary that has the word. */
     fun describe(hit: SearchHit): HitSummary {
-        val rows = ArrayList<Triple<String, String, String>>()
-        sqlite.rawQuery(
-            "SELECT t.dictionary, t.def_tags, t.glossary FROM terms t JOIN dicts d ON d.title = t.dictionary " +
-                "WHERE d.enabled = 1 AND t.expression = ? AND t.reading = ? AND t.def_tags <> 'forms' " +
-                "ORDER BY d.position, t.score DESC, t.rowid",
-            arrayOf(hit.expression, hit.reading),
-        ).use { c -> while (c.moveToNext()) rows += Triple(c.getString(0), c.getString(1), c.getString(2)) }
-        for ((_, group) in rows.groupBy { it.first }) {
-            val lines = group.flatMap { (_, _, json) -> glossaryDefinitionLines(json) }
-                .ifEmpty { group.flatMap { (_, _, json) -> glossaryPlainLines(json).take(1) } }
+        val groups = senseGroups(hit.expression, hit.reading)
+        val preferred = groups.filter { it.first().dictionary == hit.dictionary && it.first().sequence == hit.sequence }
+        for (rows in preferred + (groups - preferred.toSet())) {
+            val senses = rows.filter { !it.isFormsRow }
+            val lines = senses.flatMap { glossaryDefinitionLines(it.glossaryJson) }
+                .ifEmpty { senses.flatMap { glossaryPlainLines(it.glossaryJson).take(1) } }
             if (lines.isEmpty()) continue
-            val tags = group.first().second.split(' ').filter { it.isNotEmpty() && it.toIntOrNull() == null }
-                .ifEmpty { glossarySenses(group.first().third).partsOfSpeech }
+            val tags = senses.first().definitionTags.filter { it.toIntOrNull() == null }
+                .ifEmpty { glossarySenses(senses.first().glossaryJson).partsOfSpeech }
             return HitSummary(posLabels(tags), lines.take(3).joinToString("; "))
         }
         return HitSummary(emptyList(), "")
     }
 
     /**
-     * The entries to show in the popup for a headword and reading: every enabled dictionary's rows for this headword and reading, with
-     * the rows of one JMdict entry (one row per sense) joined into a single numbered entry.
+     * The entries to show in the popup for a headword and reading: every enabled dictionary's rows for this headword and
+     * reading, the rows of one entry (one row per JMdict sense) kept together as the entry's senses, like [Lookup.at].
      */
     fun entryResults(expression: String, reading: String): List<LookupResult> {
-        val entries = dict.findTerms(listOf(expression))
-            .filter { it.expression == expression && it.reading == reading && "forms" !in it.definitionTags }
-        val merged = entries.groupBy { it.dictionary to it.sequence }
-            .flatMap { (key, rows) -> if (key.second == 0 || rows.size == 1) rows else listOf(mergeSenses(rows)) }
-            .sortedBy { it.dictionaryIndex }
         val freqs = dict.frequencies(expression, reading)
-        return merged.map { LookupResult(it, expression, emptyList(), freqs) }
+        return senseGroups(expression, reading).map { senses ->
+            LookupResult(senses.firstOrNull { !it.isFormsRow } ?: senses.first(), expression, emptyList(), freqs, senses)
+        }
     }
 
     private companion object {
@@ -310,39 +301,6 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
         /** Queries made only of these match half the dictionary; skip the English side (romaji still works). */
         val STOP_WORDS = setOf("the", "an", "of", "to", "in", "and", "or", "is", "it", "at", "on", "be", "as", "by")
     }
-}
-
-/** Joins the sense rows of one entry into one row whose glossary numbers its senses (the form the popup reads). */
-internal fun mergeSenses(rows: List<TermEntry>): TermEntry {
-    val first = rows.first()
-    val ordered = rows.sortedBy { r -> r.definitionTags.firstOrNull { it.toIntOrNull() != null }?.toInt() ?: Int.MAX_VALUE }
-    val senses = ordered.mapIndexed { i, r ->
-        val body: JsonElement = try {
-            val item = (Json.parseToJsonElement(r.glossaryJson) as? JsonArray)?.firstOrNull()
-            (item as? JsonObject)?.get("content") ?: item ?: JsonPrimitive("")
-        } catch (e: Exception) {
-            JsonPrimitive("")
-        }
-        val tags = r.definitionTags.filter { it.toIntOrNull() == null }.map { t ->
-            buildJsonObject {
-                put("tag", "span")
-                put("data", buildJsonObject { put("code", t) })
-                put("content", t)
-            }
-        }
-        buildJsonObject {
-            put("tag", "div")
-            put("data", buildJsonObject { put("sense-number", (i + 1).toString()) })
-            put("content", JsonArray(tags + body))
-        }
-    }
-    val doc = buildJsonArray {
-        add(buildJsonObject {
-            put("type", "structured-content")
-            put("content", JsonArray(senses))
-        })
-    }
-    return first.copy(glossaryJson = doc.toString(), definitionTags = emptyList())
 }
 
 private val POS_NAMES = mapOf(
