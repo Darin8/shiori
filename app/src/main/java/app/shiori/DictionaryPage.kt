@@ -9,13 +9,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +48,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.shiori.dict.DownloadState
+import app.shiori.dict.RecommendedDictionary
+import app.shiori.dict.formatProgress
+import app.shiori.dict.notInstalled
 import app.shiori.dict.DictInfo
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.importYomitanZip
@@ -69,6 +80,10 @@ fun DictionaryPage(
     var loaded by remember { mutableStateOf(initial != null) }
     var deleting by remember { mutableStateOf<DictInfo?>(null) }
     val margin = screenMargin()
+    // Downloads run in the app-level holder, so they survive leaving this page; the page starts, cancels and observes.
+    val downloads = remember { (context.applicationContext as ShioriApp).downloads }
+    val download by downloads.state.collectAsState()
+    val imports by downloads.imports.collectAsState()
 
     fun run(work: () -> Unit) {
         scope.launch {
@@ -82,7 +97,8 @@ fun DictionaryPage(
         }
     }
 
-    LaunchedEffect(reloadKey) {
+    // A finished import (also one that finished while this page was away) changes the list.
+    LaunchedEffect(reloadKey, imports) {
         if (initial == null) infos = withContext(Dispatchers.IO) { db().dictionaryInfos() }
         loaded = true
     }
@@ -114,6 +130,27 @@ fun DictionaryPage(
                     onMove = { delta -> run { db().move(d.title, delta) } },
                     onDelete = { deleting = d },
                 )
+            }
+            val recommended = if (loaded) notInstalled(infos.map { it.title }) else emptyList()
+            if (recommended.isNotEmpty()) {
+                item(key = "recommended-header") {
+                    Text(
+                        "Recommended",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                items(recommended, key = { "rec-" + it.identity }) { r ->
+                    val mine = download.dictionary()?.identity == r.identity
+                    RecommendedRow(
+                        r,
+                        state = if (mine) download else DownloadState.Idle,
+                        canStart = download.let { it !is DownloadState.Downloading && it !is DownloadState.Importing } && !busy,
+                        onDownload = { downloads.start(r) },
+                        onCancel = { downloads.cancel() },
+                    )
+                }
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -170,6 +207,74 @@ private fun DictionaryRow(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier.clip(MaterialTheme.shapes.medium),
     )
+}
+
+@Composable
+private fun RecommendedRow(
+    r: RecommendedDictionary,
+    state: DownloadState,
+    canStart: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val error = (state as? DownloadState.Failed)?.message
+    ListItem(
+        headlineContent = { Text(r.title) },
+        supportingContent = {
+            Column {
+                when (state) {
+                    is DownloadState.Importing -> {
+                        Text("Importing…")
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                    is DownloadState.Downloading -> {
+                        Text(if (state.done == 0L) "Connecting…" else formatProgress(state.done, state.total))
+                        if (state.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { (state.done.toFloat() / state.total).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                        }
+                    }
+                    else -> {
+                        Text(r.description + " · ${r.sizeMb} MB")
+                        if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Text(
+                    r.licence,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        },
+        trailingContent = {
+            when (state) {
+                is DownloadState.Importing -> Unit
+                is DownloadState.Downloading -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
+                else -> FilledTonalButton(onClick = onDownload, enabled = canStart, modifier = Modifier.focusRing(CircleShape)) {
+                    if (error == null) {
+                        Icon(painterResource(R.drawable.ic_file_download), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (error == null) "Download" else "Try again")
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.clip(MaterialTheme.shapes.medium),
+    )
+}
+
+private fun DownloadState.dictionary(): RecommendedDictionary? = when (this) {
+    is DownloadState.Downloading -> dictionary
+    is DownloadState.Importing -> dictionary
+    is DownloadState.Failed -> dictionary
+    is DownloadState.Done -> dictionary
+    DownloadState.Idle -> null
 }
 
 @Composable
