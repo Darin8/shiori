@@ -1,0 +1,4 @@
+[submodule "bergamot/third-party/slimt"]
+	path = bergamot/third-party/slimt
+	url = https://github.com/dominostars/slimt.git
+	branch = playtranslate-android
