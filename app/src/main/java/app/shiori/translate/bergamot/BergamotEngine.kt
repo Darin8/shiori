@@ -10,8 +10,8 @@ import app.shiori.translate.Translator
 import java.io.File
 
 /**
- * Firefox Translations on the phone, as a [Translator]. Offline and fast, but literal and without context (history
- * and glossary are ignored). Only offered for a pair once every model it needs is downloaded.
+ * Firefox Translations on the phone, as a [Translator]. Offline and fast, but literal and without context (history,
+ * context and glossary are ignored; a sentence NMT model can't take background text). Only offered for a pair once every model it needs is downloaded.
  */
 class BergamotEngine(
     private val manager: BergamotModelManager,

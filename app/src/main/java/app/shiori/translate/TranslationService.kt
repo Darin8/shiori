@@ -9,8 +9,10 @@ import kotlinx.coroutines.sync.withLock
  * failure. Results are cached, because players and readers re-request the same
  * line constantly (seeking, re-opening a popup).
  *
- * Context is deliberately not part of the cache key: the same line with
- * slightly different history should still hit the cache.
+ * A game's history is deliberately not part of the cache key: the same line with
+ * slightly different history should still hit the cache. A reader's book
+ * [TranslationRequest.context] is: it is fixed for a sentence, and a sentence
+ * translated with it differs from one translated without.
  */
 class TranslationService(
     translators: List<Translator>,
@@ -23,7 +25,7 @@ class TranslationService(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CacheKey, TranslationResult>) = size > cacheSize
     }
 
-    private data class CacheKey(val text: String, val pair: LanguagePair, val engineId: String)
+    private data class CacheKey(val text: String, val pair: LanguagePair, val engineId: String, val context: String)
 
     /** Engines in preference order. Update when the user reorders them or installs a model. */
     suspend fun setPreferences(translators: List<Translator>) = lock.withLock { engines = translators }
@@ -49,7 +51,7 @@ class TranslationService(
 
         val errors = mutableListOf<Throwable>()
         for (engine in candidates) {
-            val key = CacheKey(text, request.pair, engine.id)
+            val key = CacheKey(text, request.pair, engine.id, request.context.trim())
             lock.withLock { cache[key] }?.let { return it.copy(fromCache = true) }
             val start = clock()
             try {

@@ -15,8 +15,11 @@ import app.shiori.translate.TranslationPrompt
  * The markers use full-width `｜` (U+FF5C) and `▁` (U+2581), not ASCII; they must match the tokenizer's special
  * tokens byte for byte. Generation stops at `<｜hy_place▁holder▁no▁2｜>`, which MNN reads from `llm_config.json`.
  *
- * No context or glossary: the model was trained on this fixed prompt, and PlayTranslate keeps context off its
- * on-device tiers (it also makes every call re-read the instruction).
+ * Games get no context or glossary: the model was trained on this fixed prompt, and PlayTranslate keeps context off
+ * its on-device tiers (it also makes every call re-read the instruction). The reader does send context, the text
+ * before the sentence, because a novel's sentence often leans on earlier ones (いつもどおり = "as usual" for what?);
+ * for that the model card has a "background information" prompt, used whenever the request has a context. It costs
+ * a longer prefill per sentence, which [MnnTranslator] logs.
  */
 object HyMtChatTemplate {
     private const val BOS = "<｜hy_begin▁of▁sentence｜>"
@@ -30,4 +33,19 @@ object HyMtChatTemplate {
             "Note that you should only output the translated result without any additional explanation:\n\n"
 
     fun userBlock(text: String): String = text + ASSISTANT
+
+    /** The constant start of the background-information prompt; cached like [systemBlock]. */
+    fun contextSystemBlock(): String = BOS + USER + "[Background Information]\n"
+
+    /** The rest of the background-information prompt: the context, the instruction, the text, and the reply marker. */
+    fun contextUserBlock(context: String, text: String, target: String): String =
+        context + "\n\n" +
+            "Please translate the following text into ${TranslationPrompt.languageName(target)}, " +
+            "taking the provided background information into consideration.\n\n" +
+            "[Source Text]\n" + text + ASSISTANT
+
+    /** The cached part and the per-call part of the prompt for [text]; the plain prompt when [context] is blank. */
+    fun split(text: String, target: String, context: String = ""): Pair<String, String> =
+        if (context.isBlank()) systemBlock(target) to userBlock(text)
+        else contextSystemBlock() to contextUserBlock(context.trim(), text, target)
 }

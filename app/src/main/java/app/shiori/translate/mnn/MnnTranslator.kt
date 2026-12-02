@@ -34,9 +34,10 @@ class MnnTranslator private constructor(private val context: Context) {
     @Volatile private var loadedModelPath: String? = null
     private var lastSystemBlock: String? = null
 
-    suspend fun translate(text: String, target: String, modelPath: String, availMemFloorBytes: Long): String = mutex.withLock {
+    suspend fun translate(text: String, target: String, modelPath: String, availMemFloorBytes: Long, context: String = ""): String = mutex.withLock {
         val didReload = ensureLoaded(modelPath, availMemFloorBytes)
-        val system = HyMtChatTemplate.systemBlock(target)
+        // The cached part differs between the plain and the background-information prompt, so switching resets it.
+        val (system, user) = HyMtChatTemplate.split(text, target, context)
         if (didReload || lastSystemBlock != system) {
             engine.setSystemPrompt(system)
             lastSystemBlock = system
@@ -45,8 +46,8 @@ class MnnTranslator private constructor(private val context: Context) {
         }
         val sb = StringBuilder()
         val start = System.nanoTime()
-        engine.sendUserPrompt(HyMtChatTemplate.userBlock(text), predictLength = MAX_NEW_TOKENS).collect { sb.append(it) }
-        Log.i(TAG, "translate: reload=$didReload ${(System.nanoTime() - start) / 1_000_000} ms, ${text.length} chars")
+        engine.sendUserPrompt(user, predictLength = MAX_NEW_TOKENS).collect { sb.append(it) }
+        Log.i(TAG, "translate: reload=$didReload ${(System.nanoTime() - start) / 1_000_000} ms, ${text.length} chars, ctx=${context.trim().length}")
         sb.toString().substringBefore(HyMtChatTemplate.EOS).trim()
     }
 
