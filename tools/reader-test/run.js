@@ -318,6 +318,192 @@ async function chromeTests(browser, label, size) {
   }
 }
 
+
+/** The bookmark marker: where it sits, that it is not book text, that it follows reflows. */
+async function markerTests(browser, label, size) {
+  /** The marker's geometry against the bookmarked character, and every text line box in the book. */
+  const geo = (p) => p.evaluate(() => {
+    const R = window.Reader, st = R._state, b = st.bookmark, c = st.chapters[b.chapter];
+    const m = document.getElementById('bookmark-marker');
+    const mr = m.getBoundingClientRect();
+    // The first drawn character at or after the bookmark offset.
+    let ch = null;
+    outer: for (const n of c.nodes) {
+      const o = c.offs.get(n);
+      if (b.offset >= o + n.data.length) continue;
+      for (let k = Math.max(0, b.offset - o); k < n.data.length; k++) {
+        const r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 1);
+        const x = r.getBoundingClientRect();
+        if (x.width || x.height) { ch = x; break outer; }
+      }
+    }
+    const content = document.getElementById('content');
+    const box = content.getBoundingClientRect(), cs = getComputedStyle(content);
+    // Overlap with text: any client rect of any counted text node that meets the marker.
+    let overlaps = 0;
+    for (const chap of st.chapters) for (const n of chap.nodes) {
+      const r = document.createRange(); r.selectNodeContents(n);
+      for (const q of r.getClientRects()) {
+        if (q.right > mr.left + 0.5 && q.left < mr.right - 0.5 && q.bottom > mr.top + 0.5 && q.top < mr.bottom - 0.5) overlaps++;
+      }
+    }
+    return { hidden: m.classList.contains('hidden'), vertical: st.settings.vertical, m: { l: mr.left, t: mr.top, r: mr.right, b: mr.bottom, w: mr.width },
+      ch: ch && { l: ch.left, t: ch.top, r: ch.right, b: ch.bottom }, textTop: box.top + parseFloat(cs.paddingTop), textLeft: box.left + parseFloat(cs.paddingLeft),
+      overlaps, bm: b, vw: innerWidth, vh: innerHeight };
+  });
+  /** Whether the marker sits where it should: centred on the column above its top margin edge, or on the line left of the text edge. */
+  const placed = (g) => {
+    if (g.hidden || !g.ch) return false;
+    const mcx = (g.m.l + g.m.r) / 2, mcy = (g.m.t + g.m.b) / 2;
+    if (g.vertical) return Math.abs(mcx - (g.ch.l + g.ch.r) / 2) <= 3 && g.m.b <= g.textTop + 0.5 && g.m.b >= g.textTop - 8 && g.m.w >= 10 && g.m.w <= 20;
+    return Math.abs(mcy - (g.ch.t + g.ch.b) / 2) <= 3 && g.m.r <= g.textLeft + 0.5 && g.m.r >= g.textLeft - 8 && g.m.w >= 10 && g.m.w <= 20;
+  };
+  const wait = (p) => p.waitForTimeout(250);
+  const clickAct = (p, act) => p.evaluate((a) => document.querySelector(`#settings [data-act="${a}"]`).click(), act);
+
+  for (const vertical of [true, false]) {
+    const dir = vertical ? 'vertical' : 'horizontal';
+    const t = `${label} ${dir} marker`;
+    const p = await open(browser, size);
+    // Hidden while the book loads.
+    const duringLoad = await p.evaluate((c) => { window.Reader.init(c); return document.getElementById('bookmark-marker').classList.contains('hidden'); },
+      config({ chapter: 0, offset: 700, settings: { vertical, fontSize: 24, theme: 'dark', hintShown: true, autoBookmarkTime: 1 } }));
+    check(`${t}: hidden while the book is loading`, duringLoad === true);
+    await settle(p);
+    let g = await geo(p);
+    check(`${t}: after init it sits in the margin at the restored bookmark`, placed(g), JSON.stringify(g));
+    check(`${t}: it overlaps no text`, g.overlaps === 0, String(g.overlaps));
+    check(`${t}: it is outside the book's text, aria-hidden, and ignores pointers`, await p.evaluate(() => {
+      const R = window.Reader, m = document.getElementById('bookmark-marker');
+      const sum = R._state.chapters.map((c) => c.text).join('');
+      return !document.getElementById('content').contains(m) && m.getAttribute('aria-hidden') === 'true' && getComputedStyle(m).pointerEvents === 'none' &&
+        R._textOf() === sum && !R._textOf().includes('M17,3');
+    }));
+    // A tap on it reaches the page (blank margin: the bars toggle) and finds no word.
+    const tapsBefore = await p.evaluate(() => window.calls.filter((c) => c[0] === 'tap').length);
+    const barsBefore = await p.evaluate(() => window.calls.filter((c) => c[0] === 'bars').length);
+    const under = await p.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e && !e.closest('#bookmark-marker') ? e.id || e.tagName : null; }, [(g.m.l + g.m.r) / 2, (g.m.t + g.m.b) / 2]);
+    await p.mouse.click((g.m.l + g.m.r) / 2, (g.m.t + g.m.b) / 2);
+    await p.waitForTimeout(100);
+    check(`${t}: a tap on it reaches the page and finds no word`, under !== null &&
+      (await p.evaluate(() => window.calls.filter((c) => c[0] === 'tap').length)) === tapsBefore &&
+      (await p.evaluate(() => window.calls.filter((c) => c[0] === 'bars').length)) === barsBefore + 1, `under=${under}`);
+    await p.evaluate(() => window.Reader.toggleBars(false));
+
+    // A manual bookmark moves it.
+    const first = JSON.stringify(g.bm);
+    await p.evaluate(() => window.Reader.goTo(1, 120));
+    await settle(p);
+    await p.evaluate(() => window.Reader.bookmark());
+    await wait(p);
+    g = await geo(p);
+    check(`${t}: it moves to a manual bookmark`, JSON.stringify(g.bm) !== first && g.bm.chapter === 1 && placed(g) && g.overlaps === 0, JSON.stringify(g));
+    // An auto bookmark moves it.
+    await p.evaluate(() => window.Reader.goTo(0, 300));
+    await settle(p);
+    await p.evaluate(() => window.Reader.next());
+    await p.waitForTimeout(1700);
+    const second = JSON.stringify(g.bm);
+    g = await geo(p);
+    check(`${t}: it moves to an auto bookmark`, JSON.stringify(g.bm) !== second && g.bm.chapter === 0 && placed(g) && g.overlaps === 0, JSON.stringify(g));
+    // It follows a font-size change and a direction change.
+    const w0 = g.ch.r - g.ch.l;
+    for (let i = 0; i < 4; i++) await clickAct(p, 'size+');
+    await p.waitForTimeout(400);
+    g = await geo(p);
+    check(`${t}: it follows a font-size change`, g.ch.r - g.ch.l > w0 && placed(g) && g.overlaps === 0, JSON.stringify(g));
+    await clickAct(p, vertical ? 'horizontal' : 'vertical');
+    await p.waitForTimeout(400);
+    g = await geo(p);
+    check(`${t}: it follows a direction change`, g.vertical === !vertical && placed(g) && g.overlaps === 0, JSON.stringify(g));
+    await clickAct(p, vertical ? 'vertical' : 'horizontal');
+    await p.waitForTimeout(400);
+    g = await geo(p);
+    check(`${t}: it follows the direction back`, g.vertical === vertical && placed(g) && g.overlaps === 0, JSON.stringify(g));
+    await p.close();
+
+    if (label === 'phone') {
+      for (const theme of ['dark', 'light']) {
+        const q = await open(browser, size);
+        await q.evaluate((c) => window.Reader.init(c), config({ chapter: 0, offset: 700, settings: { vertical, fontSize: 24, theme, hintShown: true } }));
+        await settle(q);
+        await q.screenshot({ path: `${shots}/marker-${dir}-${theme}.png` });
+        const gg = await geo(q);
+        check(`${t} (${theme}): it is placed in the screenshot state`, placed(gg) && gg.overlaps === 0, JSON.stringify(gg));
+        await q.close();
+      }
+    }
+  }
+}
+
+/** Auto bookmark fires only once the reader has stopped: not during a scroll, not while a finger or button is down. */
+async function autoStopTests(browser, label, size) {
+  const n = (p, kind) => p.evaluate((k) => window.calls.filter((c) => c[0] === k).length, kind);
+  for (const vertical of [true, false]) {
+    const dir = vertical ? 'vertical' : 'horizontal';
+    const t = `${label} ${dir} auto bookmark`;
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), config({ chapter: 0, offset: 100, settings: { vertical, fontSize: 24, theme: 'dark', hintShown: true, autoBookmarkTime: 1 } }));
+    await settle(p);
+    // A scroll step as the reader's wheel would make it.
+    const stepScroll = (kind) => p.evaluate(([k, vertical]) => {
+      const v = document.getElementById('viewport');
+      if (k === 'wheel') v.dispatchEvent(new Event('wheel', { bubbles: true }));
+      if (vertical) v.scrollBy({ left: -30, behavior: 'instant' }); else v.scrollBy({ top: 30, behavior: 'instant' });
+    }, [kind, vertical]);
+
+    // 1. A continuous scroll longer than the delay: nothing during it, a bookmark about the delay after it stops.
+    const prog0 = await n(p, 'progress'), pend0 = await n(p, 'pending');
+    for (let i = 0; i < 16; i++) { await stepScroll('wheel'); await p.waitForTimeout(100); }
+    const lastStep = Date.now();
+    check(`${t}: a scroll longer than the delay bookmarks nothing and reports nothing while it lasts`, (await n(p, 'progress')) === prog0 && (await n(p, 'pending')) === pend0, `${prog0}->${await n(p, 'progress')} ${pend0}->${await n(p, 'pending')}`);
+    await p.waitForTimeout(450);
+    check(`${t}: the pending place is reported once the scroll settles`, (await n(p, 'pending')) > pend0 && (await p.evaluate(() => window.pend)) !== null && (await n(p, 'progress')) === prog0);
+    let saved = null;
+    while (Date.now() - lastStep < 3500) { if ((await n(p, 'progress')) > prog0) { saved = Date.now() - lastStep; break; } await p.waitForTimeout(40); }
+    check(`${t}: it bookmarks about the delay after the scroll stops`, saved !== null && saved >= 1100 && saved <= 2200, `saved after ${saved} ms`);
+    const here = await offsetNow(p);
+    const pr = await lastCall(p, 'progress');
+    check(`${t}: and the saved place is where the reader stopped`, pr && pr[2] === here, `${JSON.stringify(pr)} here=${here}`);
+
+    // 2. A scroll that resumes just before the timer fires cancels it.
+    await p.evaluate(() => window.Reader.next());
+    await p.waitForTimeout(800); // timer (1 s) still running
+    const prog1 = await n(p, 'progress');
+    await stepScroll('wheel');
+    await p.waitForTimeout(450); // past where the first timer would have fired
+    check(`${t}: resuming a scroll cancels the running timer`, (await n(p, 'progress')) === prog1, `${prog1} -> ${await n(p, 'progress')}`);
+    await p.waitForTimeout(1500);
+    check(`${t}: and the new page is bookmarked after it stops`, (await n(p, 'progress')) === prog1 + 1);
+
+    // 3. A held mouse button: no bookmark, however long; after the release and settle, one.
+    await p.mouse.move(2, 2);
+    await p.mouse.down();
+    await stepScroll('pointer');
+    const prog2 = await n(p, 'progress'), pend2 = await n(p, 'pending');
+    await p.waitForTimeout(1700);
+    check(`${t}: a held pointer bookmarks nothing and reports nothing`, (await n(p, 'progress')) === prog2 && (await n(p, 'pending')) === pend2);
+    await p.mouse.up();
+    await p.waitForTimeout(450);
+    check(`${t}: after the pointer is released and the page settles, the place is pending`, (await n(p, 'pending')) > pend2 && (await n(p, 'progress')) === prog2);
+    await p.waitForTimeout(1300);
+    check(`${t}: and then it is bookmarked`, (await n(p, 'progress')) === prog2 + 1);
+
+    // 4. A finger down, the same.
+    await p.evaluate(() => { window.Reader.toggleBars(false); window.Reader.next(); });
+    await p.waitForTimeout(1400); // the page turn is bookmarked
+    const prog3 = await n(p, 'progress'), pend3 = await n(p, 'pending');
+    await p.evaluate(() => document.getElementById('viewport').dispatchEvent(new Event('touchstart', { bubbles: true })));
+    await stepScroll('touch');
+    await p.waitForTimeout(1700);
+    check(`${t}: a finger held down bookmarks nothing and reports nothing`, (await n(p, 'progress')) === prog3 && (await n(p, 'pending')) === pend3);
+    await p.evaluate(() => document.getElementById('viewport').dispatchEvent(new Event('touchend', { bubbles: true })));
+    await p.waitForTimeout(1700);
+    check(`${t}: after the finger lifts and the page settles, it is bookmarked`, (await n(p, 'progress')) === prog3 + 1);
+    await p.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch();
   for (const [label, size] of [['handheld', { width: 1280, height: 960 }], ['phone', { width: 412, height: 915 }]]) {
@@ -685,8 +871,11 @@ async function chromeTests(browser, label, size) {
       if (window.Reader._state.settings.vertical) v.scrollBy({ left: -120, behavior: 'instant' }); else v.scrollBy({ top: 120, behavior: 'instant' });
     });
     await page.waitForTimeout(80);
-    check(`${label}: the pending place is reported while still scrolling`, (await page.evaluate(() => window.pend)) !== null);
-    await page.waitForTimeout(300);
+    // (Was: reported while still scrolling. Now the place is reported only once the scroll settles and the finger is up.)
+    check(`${label}: nothing is reported while the finger is down and the page is scrolling`, (await page.evaluate(() => window.pend)) === null);
+    await page.evaluate(() => document.getElementById('viewport').dispatchEvent(new Event('touchend', { bubbles: true })));
+    await page.waitForTimeout(450);
+    check(`${label}: the pending place is reported once the reader has stopped`, (await page.evaluate(() => window.pend)) !== null);
     await page.evaluate(() => window.Reader.next());
 
     // Switch to horizontal keeps the place (within a line or two).
@@ -797,6 +986,8 @@ async function chromeTests(browser, label, size) {
     await fresh.close();
     await page.close();
     await chromeTests(browser, label, size);
+    await markerTests(browser, label, size);
+    await autoStopTests(browser, label, size);
   }
   await browser.close();
   for (const r of results) console.log(r.join('  '));

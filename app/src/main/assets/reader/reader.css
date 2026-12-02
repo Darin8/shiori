@@ -45,6 +45,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surfac
 #viewport { position: fixed; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: none; overflow-anchor: none; }
 #viewport::-webkit-scrollbar { display: none; }
 body.vertical #viewport { writing-mode: vertical-rl; }
+/* The bookmark marker: a ribbon in the page margin at the bookmarked character, scrolling with the text (placed by reader.js). */
+#bookmark-marker { position: absolute; z-index: 1; margin: 0; pointer-events: none; }
+#bookmark-marker svg { display: block; width: 100%; height: 100%; fill: var(--primary); }
 
 /* ttsu .book-content */
 #content { font-family: var(--font-family-serif); font-size: var(--font-size); line-height: var(--line);
