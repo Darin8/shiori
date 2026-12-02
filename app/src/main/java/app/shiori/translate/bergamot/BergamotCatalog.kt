@@ -1,8 +1,9 @@
 package app.shiori.translate.bergamot
 
 import android.content.Context
+import app.shiori.translate.ModelFile
+import app.shiori.translate.ModelPack
 import org.json.JSONObject
-import java.security.MessageDigest
 
 /**
  * The Firefox Translations models Shiori can download, bundled as `assets/translate/bergamot-catalog.json`.
@@ -23,20 +24,9 @@ data class BergamotCatalog(val directions: Map<String, Direction>) {
         /** Bytes on disk once installed (uncompressed). */
         val size: Long get() = files.sumOf { it.size }
 
-        /**
-         * One hash over every file's name and hash. Written to the sentinel after a verified install; any catalog
-         * change makes the old sentinel stale, so the direction shows as not installed and is downloaded again.
-         */
-        val aggregateSha256: String
-            get() {
-                val md = MessageDigest.getInstance("SHA-256")
-                // Same format as PlayTranslate's MultiFileSha: sorted by name, "name:sha256\n", UTF-8.
-                files.sortedBy { it.name }.forEach { md.update("${it.name}:${it.sha256.lowercase()}\n".toByteArray(Charsets.UTF_8)) }
-                return md.digest().joinToString("") { "%02x".format(it) }
-            }
+        /** See [ModelPack.aggregate]: the sentinel value a verified install writes. */
+        val aggregateSha256: String get() = ModelPack.aggregate(files)
     }
-
-    data class ModelFile(val name: String, val url: String, val gzip: Boolean, val size: Long, val sha256: String)
 
     data class Arch(val encoderLayers: Int, val decoderLayers: Int, val feedForwardDepth: Int, val numHeads: Int)
 

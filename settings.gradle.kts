@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 rootProject.name = "shiori"
 include(":app")
 include(":bergamot")
+include(":mnn")

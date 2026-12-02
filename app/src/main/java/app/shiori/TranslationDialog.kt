@@ -34,8 +34,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.shiori.translate.TranslationSettings
-import app.shiori.translate.bergamot.BergamotInstalls
-import app.shiori.translate.bergamot.BergamotInstalls.State
+import app.shiori.translate.OfflineModels
+import app.shiori.translate.OfflineModels.State
+import app.shiori.translate.mnn.HyMt2Engine
 import app.shiori.ui.SumiButton
 import app.shiori.ui.SumiC
 import app.shiori.ui.SumiSegmented
@@ -72,6 +73,13 @@ data class OfflineModelsUi(
     val sizes: Map<String, Long>,
     /** False when this device can't run the on-phone engine (not an ARM device). */
     val supported: Boolean = true,
+    /** State of the optional Hy-MT2 language model. */
+    val llmState: State = State.NotInstalled,
+    val llmSize: Long = 0,
+    /** False when this device can't run Hy-MT2 (not ARM, or too little RAM). */
+    val llmSupported: Boolean = true,
+    /** Total RAM in bytes, shown when the device is too small for Hy-MT2. */
+    val totalRam: Long = 0,
 )
 
 /**
@@ -105,7 +113,8 @@ fun TranslationDialog(
     )
 
     val m = models(target)
-    val ready = m.supported && m.needed.isNotEmpty() && m.needed.all { m.states[it] == State.Installed }
+    val ready = (m.supported && m.needed.isNotEmpty() && m.needed.all { m.states[it] == State.Installed }) ||
+        (m.llmSupported && m.llmState == State.Installed)
     val serverSet = url.isNotBlank() && model.isNotBlank()
 
     Dialog(onDismissRequest = { onSave(current()); onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -159,6 +168,33 @@ fun TranslationDialog(
                 style = SumiC.style(11.sp, SumiC.faint),
             )
 
+            // Hy-MT2: an optional bigger model. Where the device can't run it, still list it if it is on disk.
+            Text("Higher quality (optional)", style = SumiC.style(14.sp, weight = FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
+            if (m.llmSupported || m.llmState == State.Installed) {
+                ModelRow(
+                    HyMt2Engine.KEY, m.llmState, m.llmSize, onDownload, onCancel, onDelete,
+                    title = "Hy-MT2 1.8B (Tencent)",
+                    notInstalled = "${OfflineModels.size(m.llmSize)} · more natural, slower",
+                    canDownload = m.llmSupported,
+                )
+            }
+            if (m.llmSupported) {
+                Text(
+                    "Used instead of Firefox Translations once downloaded. Needs 5 GB of RAM.",
+                    style = SumiC.style(12.sp, SumiC.meta),
+                )
+            } else {
+                Text(
+                    "This device can't run it: it needs an ARM processor and 5 GB of RAM (this one has " +
+                        "${"%.1f".format(java.util.Locale.US, m.totalRam / 1_000_000_000.0)} GB).",
+                    style = SumiC.style(12.sp, SumiC.accent),
+                )
+            }
+            Text(
+                "Hy-MT2 by Tencent (Apache-2.0), MNN conversion by starsharp06sharp, downloaded from Hugging Face.",
+                style = SumiC.style(11.sp, SumiC.faint),
+            )
+
             test?.let { Text(it, style = SumiC.style(13.sp, SumiC.text), modifier = Modifier.fillMaxWidth()) }
 
             // Advanced: an optional server. Collapsed by default, and never needed.
@@ -204,17 +240,22 @@ private fun ModelRow(
     onDownload: (String) -> Unit,
     onCancel: (String) -> Unit,
     onDelete: (String) -> Unit,
+    /** Shown instead of the "Japanese → English" label, for models that aren't a translation direction. */
+    title: String = directionLabel(direction),
+    /** Subtitle before download; defaults to the size. */
+    notInstalled: String = OfflineModels.size(size),
+    canDownload: Boolean = true,
 ) {
     Row(
         Modifier.fillMaxWidth().background(SumiC.row, RoundedCornerShape(9.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(directionLabel(direction), style = SumiC.style(14.sp))
+            Text(title, style = SumiC.style(14.sp))
             val sub = when (state) {
-                State.NotInstalled -> BergamotInstalls.mb(size)
-                State.Installed -> "Downloaded · ${BergamotInstalls.mb(size)}"
-                is State.Downloading -> "Downloading · ${(state.fraction * 100).toInt()}% of ${BergamotInstalls.mb(size)}"
+                State.NotInstalled -> notInstalled
+                State.Installed -> "Downloaded · ${OfflineModels.size(size)}"
+                is State.Downloading -> "Downloading · ${(state.fraction * 100).toInt()}% of ${OfflineModels.size(size)}"
                 is State.Failed -> state.message
             }
             Text(sub, style = SumiC.style(12.sp, if (state is State.Failed) SumiC.accent else SumiC.meta))
@@ -226,8 +267,8 @@ private fun ModelRow(
         }
         Spacer(Modifier.width(10.dp))
         when (state) {
-            State.NotInstalled -> SumiButton("Download") { onDownload(direction) }
-            is State.Failed -> SumiButton("Retry") { onDownload(direction) }
+            State.NotInstalled -> if (canDownload) SumiButton("Download") { onDownload(direction) }
+            is State.Failed -> if (canDownload) SumiButton("Retry") { onDownload(direction) }
             is State.Downloading -> SumiButton("Cancel", style = SumiStyle.GHOST) { onCancel(direction) }
             State.Installed -> SumiButton("Delete", style = SumiStyle.GHOST) { onDelete(direction) }
         }

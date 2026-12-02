@@ -3,13 +3,14 @@ package app.shiori.translate
 import android.content.Context
 import android.content.SharedPreferences
 import app.shiori.translate.bergamot.BergamotEngine
+import app.shiori.translate.mnn.HyMt2Engine
 
 /**
  * What the user set up for sentence translation. Stored in the app's main prefs under `translate.*` keys.
  *
- * On-device Firefox Translations comes first and needs nothing but a model download. An OpenAI-compatible server
- * (llama.cpp, LM Studio or Ollama on a PC, or a hosted API) is optional and only used when set up. On-device LLMs
- * (MNN) will slot in between.
+ * Everything on the phone comes first and needs only a model download: Hy-MT2 (an on-device LLM, better but slower
+ * and 1 GB) when downloaded, then Firefox Translations. An OpenAI-compatible server (llama.cpp, LM Studio or Ollama
+ * on a PC, or a hosted API) is optional and only used when set up and nothing on the phone can translate.
  */
 data class TranslationSettings(
     /** Show the line's translation under the dictionary entry in the popup. */
@@ -23,6 +24,8 @@ data class TranslationSettings(
 
     /** Engines in preference order. Each one reports for itself whether it can run a pair right now. */
     fun engines(context: Context): List<Translator> = buildList {
+        // Hy-MT2 only runs once the user has downloaded it (1 GB); when they have, it is the better translator.
+        add(HyMt2Engine.create(context))
         add(BergamotEngine.create(context))
         if (serverConfigured) {
             add(

@@ -64,7 +64,8 @@ import app.shiori.overlay.regionLabel
 import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
-import app.shiori.translate.bergamot.BergamotInstalls
+import app.shiori.translate.OfflineModels
+import app.shiori.translate.mnn.HyMt2Engine
 import app.shiori.ui.Hairline
 import app.shiori.ui.SettingRow
 import app.shiori.ui.Sumi
@@ -339,7 +340,8 @@ class MainActivity : ComponentActivity() {
             add {
                 val states by app.offlineModels.states.collectAsState()
                 val onPhone = offlineModelsUi(s.translation.targetLanguage, states).let { m ->
-                    m.supported && m.needed.isNotEmpty() && m.needed.all { states[it] == BergamotInstalls.State.Installed }
+                    (m.supported && m.needed.isNotEmpty() && m.needed.all { states[it] == OfflineModels.State.Installed }) ||
+                        (m.llmSupported && m.llmState == OfflineModels.State.Installed)
                 }
                 val ready = onPhone || s.translation.serverConfigured
                 SettingRow("Translate lines", summary = translationSummary(s.translation, onPhone)) {
@@ -452,15 +454,19 @@ class MainActivity : ComponentActivity() {
         androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
 
-    private fun offlineModelsUi(target: String, states: Map<String, BergamotInstalls.State>): OfflineModelsUi {
+    private fun offlineModelsUi(target: String, states: Map<String, OfflineModels.State>): OfflineModelsUi {
         val models = app.offlineModels
         val needed = models.directionsFor(target)
         return OfflineModelsUi(
             needed = needed,
-            otherInstalled = states.filter { (d, st) -> d !in needed && st != BergamotInstalls.State.NotInstalled }.keys.sorted(),
+            otherInstalled = states.filter { (d, st) -> d !in needed && d != HyMt2Engine.KEY && st != OfflineModels.State.NotInstalled }.keys.sorted(),
             states = states,
             sizes = states.keys.associateWith { models.size(it) },
             supported = models.supported,
+            llmState = states[HyMt2Engine.KEY] ?: OfflineModels.State.NotInstalled,
+            llmSize = models.size(HyMt2Engine.KEY),
+            llmSupported = models.llmSupported,
+            totalRam = models.totalRam,
         )
     }
 
