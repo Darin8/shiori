@@ -27,6 +27,7 @@ class SetupSnapshotTest {
         val frames = File(ctx.getExternalFilesDir(null), "frames").apply { mkdirs() }
         File(frames, "a.png").writeBytes(ByteArray(8))
         ctx.getSharedPreferences("retromine", Context.MODE_PRIVATE).edit()
+            .putString("main.mode", "play")
             .putString("ocrMode", mode)
             .putString("last_frame_package", "g.game")
             .apply { if (region) putString("region:g.game", "0.1,0.1,0.9,0.5") else remove("region:g.game") }

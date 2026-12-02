@@ -13,45 +13,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
 import app.shiori.anki.AnkiExporter
-import app.shiori.book.LibraryPanel
+import app.shiori.book.LibraryScreen
 import app.shiori.book.ReaderActivity
 import app.shiori.capture.CaptureService
 import app.shiori.capture.FrameFiles
@@ -59,21 +41,14 @@ import app.shiori.capture.frameAvailable
 import app.shiori.hotkey.HotkeyButtonAction
 import app.shiori.hotkey.HotkeyService
 import app.shiori.hotkey.hotkeyButtonAction
-import app.shiori.hotkey.keysLabel
 import app.shiori.overlay.parseRegions
-import app.shiori.overlay.regionLabel
 import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
-import app.shiori.ui.Hairline
-import app.shiori.ui.SettingRow
-import app.shiori.ui.SumiButton
-import app.shiori.ui.SumiC
-import app.shiori.ui.SumiSegmented
-import app.shiori.ui.SumiStyle
-import app.shiori.ui.SumiSwitch
+import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.SumiTheme
-import app.shiori.ui.sumiClickable
+import app.shiori.ui.focusRing
+import app.shiori.ui.windowWidthDp
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +69,18 @@ data class SetupUi(
     val translation: TranslationSettings,
 )
 
-/** Setup screen: settings on the left, dictionary manager on the right (one column when narrow). */
+/** The top-level destinations: [pref] is what `main.mode` remembers ("read" and "play" predate Settings). */
+enum class Dest(val pref: String, val label: String, @DrawableRes val icon: Int, @DrawableRes val filled: Int) {
+    Library("read", "Library", R.drawable.ic_auto_stories, R.drawable.ic_auto_stories_filled),
+    Play("play", "Play", R.drawable.ic_sports_esports, R.drawable.ic_sports_esports_filled),
+    Settings("settings", "Settings", R.drawable.ic_settings, R.drawable.ic_settings_filled);
+
+    companion object {
+        fun fromPref(v: String?): Dest = entries.firstOrNull { it.pref == v } ?: Library
+    }
+}
+
+/** Single activity: Library, Play and Settings behind a navigation bar (narrow windows) or rail (wide ones). */
 class MainActivity : ComponentActivity() {
     private val app get() = application as ShioriApp
     private val prefs: SharedPreferences get() = app.prefs
@@ -104,11 +90,11 @@ class MainActivity : ComponentActivity() {
     @Volatile private var savedFrames: Boolean? = null
 
     private var ui by mutableStateOf<SetupUi?>(null)
-    /** Bumped to make the dictionary panel reload (on resume). */
+    /** Bumped to make the dictionary page reload (on resume). */
     private var dictReload by mutableIntStateOf(0)
-    private var editingTranslation by mutableStateOf(false)
-    /** "play" (game OCR setup) or "read" (book shelf). Remembered across launches. */
-    private var mode by mutableStateOf("play")
+    /** Number of imported dictionaries, for the Settings summary. */
+    private var dictCount by mutableIntStateOf(0)
+    private var dest by mutableStateOf(Dest.Library)
     /** Bumped on resume so the shelf picks up reading progress. */
     private var shelfReload by mutableIntStateOf(0)
 
@@ -126,8 +112,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        mode = prefs.getString(PREF_MODE, null) ?: "play"
-        setContent { SumiTheme { ui?.let { SetupScreen(it) } } }
+        dest = Dest.fromPref(prefs.getString(PREF_MODE, null))
+        handleIntent(intent)
+        setContent { SumiTheme { ui?.let { Root(it) } } }
         val notificationsGranted =
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (!notificationsGranted) permissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
@@ -137,7 +124,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleIntent(intent)
         if (intent.getBooleanExtra(EXTRA_REQUEST_CONSENT, false)) pendingConsent = true
+    }
+
+    /** Asking for screen capture, or tapping the session notification, opens Play. */
+    private fun handleIntent(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_REQUEST_CONSENT, false) || intent.getBooleanExtra(EXTRA_OPEN_PLAY, false)) {
+            intent.removeExtra(EXTRA_OPEN_PLAY)
+            select(Dest.Play)
+        }
+    }
+
+    private fun select(d: Dest) {
+        dest = d
+        prefs.edit().putString(PREF_MODE, d.pref).apply()
     }
 
     override fun onResume() {
@@ -207,8 +208,9 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshDictionaries() {
         Thread {
-            dictTitles = app.dictionaryDb.enabledDictionaries()
-            runOnUiThread { refresh() }
+            val infos = app.dictionaryDb.dictionaryInfos()
+            dictTitles = infos.filter { it.enabled }.map { it.title }
+            runOnUiThread { dictCount = infos.size; refresh() }
         }.start()
     }
 
@@ -221,229 +223,96 @@ class MainActivity : ComponentActivity() {
 
     // --- UI -----------------------------------------------------------------------------------------------------
 
-    @Composable
-    private fun SetupScreen(s: SetupUi) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxSize()
-                .background(SumiC.ink)
-                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
-        ) {
-            val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-            val reading = mode == "read"
-            val header: @Composable () -> Unit = {
-                Row(Modifier.fillMaxWidth().padding(bottom = if (wide) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shiori", style = SumiC.style(22.sp, weight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-                    SumiSegmented(listOf("Play", "Read"), if (reading) 1 else 0) { i ->
-                        mode = if (i == 1) "read" else "play"
-                        prefs.edit().putString(PREF_MODE, mode).apply()
-                    }
-                }
-            }
-            val dictionaries: @Composable (Modifier, Boolean) -> Unit = { m, scrollable ->
-                DictionaryPanel(
-                    db = { app.dictionaryDb },
-                    modifier = m,
-                    scrollable = scrollable,
-                    reloadKey = dictReload,
-                    onChanged = { refreshDictionaries() },
-                )
-            }
-            val shelf: @Composable (Modifier) -> Unit = { m ->
-                LibraryPanel(library = { app.library }, modifier = m, reloadKey = shelfReload) { ReaderActivity.open(this@MainActivity, it.id) }
-            }
-            if (wide) {
-                Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                    Column(Modifier.weight(if (reading) 1.4f else 1f).fillMaxHeight()) {
-                        header()
-                        if (reading) {
-                            shelf(Modifier.weight(1f).fillMaxWidth())
-                        } else {
-                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Settings(s) }
-                            SessionButton(s, Modifier.padding(top = 12.dp).height(52.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    dictionaries(Modifier.weight(if (reading) 1f else 1.2f).fillMaxHeight(), true)
-                }
-            } else if (reading) {
-                // The shelf scrolls itself; dictionaries are managed on the Play tab on narrow screens.
-                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
-                    header()
-                    shelf(Modifier.weight(1f).fillMaxWidth())
-                }
-            } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        header()
-                        Settings(s)
-                        dictionaries(Modifier.fillMaxWidth().padding(top = 20.dp), false)
-                    }
-                    SessionButton(s, Modifier.padding(top = 12.dp).height(56.dp))
-                }
-            }
-        }
-        if (editingTranslation) {
-            TranslationDialog(
-                initial = s.translation,
-                translate = { line -> withContext(Dispatchers.IO) { app.translateText(line).text } },
-                onSave = { it.save(prefs) },
-                onDismiss = { editingTranslation = false },
-            )
-        }
-    }
-
-    /** The settings rows, hairlines between them. */
-    @Composable
-    private fun Settings(s: SetupUi) {
-        val rows = buildList<@Composable () -> Unit> {
-            add {
-                SettingRow("OCR") {
-                    SumiSegmented(OcrMode.entries.map { it.label }, OcrMode.entries.indexOf(s.mode)) { i ->
-                        val m = OcrMode.entries[i]
-                        if (m != s.mode) prefs.edit().putString(LiveInterval.PREF_MODE, m.pref).apply()
-                    }
-                }
-            }
-            if (s.mode == OcrMode.LIVE) add {
-                SettingRow("Interval") {
-                    SumiSegmented(LiveInterval.choices.map { "$it s" }, LiveInterval.choices.indexOf(s.intervalSeconds), itemWidth = 56.dp) { i ->
-                        val v = LiveInterval.choices[i]
-                        if (v != s.intervalSeconds) prefs.edit().putInt(LiveInterval.PREF_SECONDS, v).apply()
-                    }
-                }
-            }
-            add { HotkeyRow(s) }
-            add {
-                SettingRow("OCR region") {
-                    SumiButton(
-                        regionLabel(s.regionCount),
-                        enabled = s.hasFrame,
-                        style = if (needsRegionForLive(s.mode, s.regionCount)) SumiStyle.FILLED else SumiStyle.OUTLINED,
-                        onClick = ::openRegions,
-                    )
-                }
-            }
-            addAll(permissionRows(s))
-            add {
-                SettingRow("Save frames") {
-                    SumiSwitch(s.saveFrames, { on -> prefs.edit().putBoolean(HotkeyService.PREF_SAVE_FRAMES, on).apply() })
-                }
-            }
-            add {
-                val ready = s.translation.serverConfigured
-                SettingRow("Translate lines", summary = translationSummary(s.translation)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SumiButton(if (ready) "Edit" else "Set up") { editingTranslation = true }
-                        if (ready) {
-                            Spacer(Modifier.width(6.dp))
-                            SumiSwitch(s.translation.showInPopup, { on -> s.translation.copy(showInPopup = on).save(prefs) })
-                        }
-                    }
-                }
-            }
-        }
-        rows.forEachIndexed { i, row ->
-            row()
-            if (i < rows.size - 1) Hairline()
-        }
+    private val versionName: String by lazy {
+        try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     }
 
     @Composable
-    private fun HotkeyRow(s: SetupUi) {
-        SettingRow("Hotkey") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (s.status.hotkeyKeys.isNotEmpty()) {
-                    Text(
-                        keysLabel(s.status.hotkeyKeys),
-                        style = SumiC.style(14.sp),
-                        modifier = Modifier
-                            .background(SumiC.control, MaterialTheme.shapes.small)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                }
-                SumiButton(if (s.recording) "…" else "Set") {
-                    when (hotkeyButtonAction(HotkeyService.recording, HotkeyService.instance != null)) {
-                        HotkeyButtonAction.OPEN_ACCESSIBILITY -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                        HotkeyButtonAction.START_RECORDING -> HotkeyService.recording = true
-                        HotkeyButtonAction.CANCEL_RECORDING -> HotkeyService.recording = false
-                    }
-                    refresh()
-                }
-            }
-        }
-    }
-
-    /** Missing permissions each get a row with their action; otherwise one summary row. */
-    private fun permissionRows(s: SetupUi): List<@Composable () -> Unit> {
-        val out = ArrayList<@Composable () -> Unit>()
-        if (!s.status.hotkeyService) out.add {
-            SettingRow("Accessibility") {
-                SumiButton("Allow") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-            }
-        }
-        if (!s.ankiInstalled || !s.ankiPermitted) out.add {
-            SettingRow("AnkiDroid") {
-                SumiButton(if (s.ankiInstalled) "Allow" else "Install") {
-                    if (!s.ankiInstalled) {
-                        try { startActivity(app.exporter.installIntent()) } catch (e: Exception) {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.ichi2.anki/")))
-                        }
-                    } else permissions.launch(app.exporter.requestPermissionIntent())
-                }
-            }
-        }
-        if (out.isEmpty()) out.add {
-            SettingRow("Permissions") { Text("All granted", style = SumiC.style(13.sp, SumiC.secondary)) }
-        }
-        return out
-    }
-
-    /** The main call to action: Start session, Set region, or Stop session with the running dot. */
-    @Composable
-    private fun SessionButton(s: SetupUi, modifier: Modifier) {
-        val needRegion = !s.sessionActive && needsRegionForLive(s.mode, s.regionCount)
-        val shape = MaterialTheme.shapes.medium
-        val focus = androidx.compose.runtime.remember { FocusRequester() }
-        Box(
-            modifier
-                .fillMaxWidth()
-                .focusRequester(focus)
-                .sumiClickable(
-                    shape,
-                    fill = if (s.sessionActive) SumiC.row else SumiC.accent,
-                    stroke = if (s.sessionActive) SumiC.outline else androidx.compose.ui.graphics.Color.Transparent,
-                ) {
-                    when {
-                        s.sessionActive -> {
-                            CaptureService.stop(this)
-                            window.decorView.postDelayed({ refresh() }, 300)
-                        }
-                        needRegion -> openRegions() // closes itself when there is no frame yet
-                        else -> requestConsent()
+    private fun Root(s: SetupUi) {
+        var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+        val wide = windowWidthDp() >= 600
+        // The bar or rail covers its own edge; screens inset for the rest.
+        val insets = WindowInsets.safeDrawing.only(
+            if (wide) WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom
+            else WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+        )
+        val navShape = MaterialTheme.shapes.large
+        val play = PlayActions(
+            onStart = ::requestConsent,
+            onStop = {
+                CaptureService.stop(this)
+                window.decorView.postDelayed({ refresh() }, 300)
+            },
+            onSetRegion = ::openRegions, // closes itself when there is no frame yet
+            onMode = { m -> if (m != s.mode) prefs.edit().putString(LiveInterval.PREF_MODE, m.pref).apply() },
+            onInterval = { v -> if (v != s.intervalSeconds) prefs.edit().putInt(LiveInterval.PREF_SECONDS, v).apply() },
+            onHotkey = ::onHotkey,
+            onAllowAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+            onAddDictionary = {
+                settingsPage = SettingsPage.Dictionaries
+                select(Dest.Settings)
+            },
+        )
+        val host = SettingsHost(
+            db = { app.dictionaryDb },
+            dictReload = dictReload,
+            onDictChanged = { refreshDictionaries() },
+            onAnki = ::onAnki,
+            translate = { line -> withContext(Dispatchers.IO) { app.translateText(line).text } },
+            saveTranslation = { it.save(prefs) },
+            setSaveFrames = { on -> prefs.edit().putBoolean(HotkeyService.PREF_SAVE_FRAMES, on).apply() },
+            versionName = versionName,
+        )
+        CompositionLocalProvider(LocalContentInsets provides insets) {
+            NavigationSuiteScaffold(
+                navigationSuiteItems = {
+                    Dest.entries.forEach { d ->
+                        val selected = d == dest
+                        item(
+                            selected = selected,
+                            onClick = { select(d) },
+                            icon = { Icon(painterResource(if (selected) d.filled else d.icon), contentDescription = null) },
+                            label = { Text(d.label) },
+                            modifier = Modifier.focusRing(navShape),
+                        )
                     }
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                if (s.sessionActive) {
-                    Box(Modifier.size(10.dp).background(SumiC.positive, CircleShape))
-                    Spacer(Modifier.width(10.dp))
+                layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
+            ) {
+                when (dest) {
+                    Dest.Library -> LibraryScreen(library = { app.library }, reloadKey = shelfReload) {
+                        ReaderActivity.open(this@MainActivity, it.id)
+                    }
+                    Dest.Play -> PlayScreen(s, play)
+                    Dest.Settings -> SettingsScreen(s, dictCount, host, settingsPage) { settingsPage = it }
                 }
-                Text(
-                    if (s.sessionActive) "Stop session" else if (needRegion) "Set region" else "Start session",
-                    style = SumiC.style(17.sp, if (s.sessionActive) SumiC.text else SumiC.onAccent, FontWeight.SemiBold),
-                )
-                if (s.sessionActive) Spacer(Modifier.width(20.dp)) // balances the dot, keeping the label centred
             }
         }
-        // Gamepad users land on the main action first.
-        androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    }
+
+    private fun onHotkey() {
+        when (hotkeyButtonAction(HotkeyService.recording, HotkeyService.instance != null)) {
+            HotkeyButtonAction.OPEN_ACCESSIBILITY -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            HotkeyButtonAction.START_RECORDING -> HotkeyService.recording = true
+            HotkeyButtonAction.CANCEL_RECORDING -> HotkeyService.recording = false
+        }
+        refresh()
+    }
+
+    /** Install AnkiDroid, or ask for access to it. */
+    private fun onAnki() {
+        val s = ui ?: return
+        if (!s.ankiInstalled) {
+            try { startActivity(app.exporter.installIntent()) } catch (e: Exception) {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.ichi2.anki/")))
+            }
+        } else permissions.launch(app.exporter.requestPermissionIntent())
     }
 
     companion object {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
+        /** Set by the session notification: open on Play. */
+        const val EXTRA_OPEN_PLAY = "open_play"
         const val PREF_MODE = "main.mode"
     }
 }
