@@ -58,24 +58,27 @@ class ShioriApp : Application() {
 
     private fun translationPair() = LanguagePair(TranslationSettings.SOURCE_LANGUAGE, translationSettings.targetLanguage)
 
-    /** True when the popup should show a translation: it is turned on and some engine can translate the pair now. */
-    suspend fun canTranslate(): Boolean =
-        translationSettings.showInPopup && translation.available(translationPair()).isNotEmpty()
+    /** True when some engine can translate the current language pair now, whatever the popup setting says. */
+    suspend fun translationAvailable(): Boolean = translation.available(translationPair()).isNotEmpty()
+
+    /** True when the popup should show a translation: it is turned on and [translationAvailable]. */
+    suspend fun canTranslate(): Boolean = translationSettings.showInPopup && translationAvailable()
 
     /** Recent translations, sent along as context; cleared when a capture session ends. */
     val contextRing = ContextRing()
 
     /**
      * Translates one unit of Japanese (a text block from the overlay, a sentence from a reader) into the user's target
-     * language, with the recent translations as context, and records the result for the next call. Suspends on
+     * language, with the recent translations as context, and records the result for the next call (unless [record] is
+     * false: a reader's free text selection is not a line of the story and must not become context). Suspends on
      * network; throws on failure.
      */
-    suspend fun translateText(text: String): TranslationResult {
+    suspend fun translateText(text: String, record: Boolean = true): TranslationResult {
         val (source, target) = translationPair()
         val result = translation.translate(
             TranslationRequest(text, LanguagePair(source, target), history = contextRing.recent(source, target, exclude = text.trim())),
         )
-        contextRing.push(text.trim(), result.text, source, target)
+        if (record) contextRing.push(text.trim(), result.text, source, target)
         return result
     }
 }
