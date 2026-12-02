@@ -33,7 +33,7 @@ class ShioriApp : Application() {
 
     @Volatile var translationSettings: TranslationSettings = TranslationSettings()
         private set
-    val translation by lazy { TranslationService(translationSettings.engines()) }
+    val translation by lazy { TranslationService(translationSettings.engines(this)) }
 
     // Held as a field: SharedPreferences keeps listeners weakly.
     private val translationPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -51,8 +51,14 @@ class ShioriApp : Application() {
 
     private fun reloadTranslation() {
         translationSettings = TranslationSettings.load(prefs)
-        kotlinx.coroutines.runBlocking { translation.setPreferences(translationSettings.engines()) }
+        kotlinx.coroutines.runBlocking { translation.setPreferences(translationSettings.engines(this@ShioriApp)) }
     }
+
+    private fun translationPair() = LanguagePair(TranslationSettings.SOURCE_LANGUAGE, translationSettings.targetLanguage)
+
+    /** True when the popup should show a translation: it is turned on and some engine can translate the pair now. */
+    suspend fun canTranslate(): Boolean =
+        translationSettings.showInPopup && translation.available(translationPair()).isNotEmpty()
 
     /** Recent translations, sent along as context; cleared when a capture session ends. */
     val contextRing = ContextRing()
@@ -63,8 +69,7 @@ class ShioriApp : Application() {
      * network; throws on failure.
      */
     suspend fun translateText(text: String): TranslationResult {
-        val source = TranslationSettings.SOURCE_LANGUAGE
-        val target = translationSettings.targetLanguage
+        val (source, target) = translationPair()
         val result = translation.translate(
             TranslationRequest(text, LanguagePair(source, target), history = contextRing.recent(source, target, exclude = text.trim())),
         )

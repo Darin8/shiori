@@ -1,12 +1,15 @@
 package app.shiori.translate
 
+import android.content.Context
 import android.content.SharedPreferences
+import app.shiori.translate.bergamot.BergamotEngine
 
 /**
  * What the user set up for sentence translation. Stored in the app's main prefs under `translate.*` keys.
  *
- * Today the only engine is an OpenAI-compatible server (llama.cpp, LM Studio or Ollama on a PC, or a hosted
- * API). On-device engines (MNN-LLM, Bergamot) slot in ahead of it in [engines] once their runtimes land.
+ * On-device Firefox Translations comes first and needs nothing but a model download. An OpenAI-compatible server
+ * (llama.cpp, LM Studio or Ollama on a PC, or a hosted API) is optional and only used when set up. On-device LLMs
+ * (MNN) will slot in between.
  */
 data class TranslationSettings(
     /** Show the line's translation under the dictionary entry in the popup. */
@@ -18,8 +21,9 @@ data class TranslationSettings(
 ) {
     val serverConfigured: Boolean get() = serverUrl.isNotBlank() && serverModel.isNotBlank()
 
-    /** Engines in preference order. */
-    fun engines(): List<Translator> = buildList {
+    /** Engines in preference order. Each one reports for itself whether it can run a pair right now. */
+    fun engines(context: Context): List<Translator> = buildList {
+        add(BergamotEngine.create(context))
         if (serverConfigured) {
             add(
                 LlmTranslator(
