@@ -34,10 +34,27 @@ class MnnTranslator private constructor(private val context: Context) {
     @Volatile private var loadedModelPath: String? = null
     private var lastSystemBlock: String? = null
 
-    suspend fun translate(text: String, target: String, modelPath: String, availMemFloorBytes: Long, context: String = ""): String = mutex.withLock {
-        val didReload = ensureLoaded(modelPath, availMemFloorBytes)
+    suspend fun translate(text: String, target: String, modelPath: String, availMemFloorBytes: Long, context: String = ""): String {
         // The cached part differs between the plain and the background-information prompt, so switching resets it.
         val (system, user) = HyMtChatTemplate.split(text, target, context)
+        val run = run(system, user, modelPath, availMemFloorBytes)
+        Log.i(TAG, "translate: reload=${run.reloaded} ${run.ms} ms, ${text.length} chars, ctx=${context.trim().length}")
+        return run.output
+    }
+
+    /**
+     * Runs a raw prompt: [system] is the cached part (decoded once while it stays the same), [user] the per-call part.
+     * Returns the output (cut at the end marker, trimmed) and the generation time in ms. For benchmarks.
+     */
+    internal suspend fun generate(system: String, user: String, modelPath: String, availMemFloorBytes: Long): Pair<String, Long> {
+        val run = run(system, user, modelPath, availMemFloorBytes)
+        return run.output to run.ms
+    }
+
+    private class Run(val output: String, val ms: Long, val reloaded: Boolean)
+
+    private suspend fun run(system: String, user: String, modelPath: String, availMemFloorBytes: Long): Run = mutex.withLock {
+        val didReload = ensureLoaded(modelPath, availMemFloorBytes)
         if (didReload || lastSystemBlock != system) {
             engine.setSystemPrompt(system)
             lastSystemBlock = system
@@ -47,8 +64,8 @@ class MnnTranslator private constructor(private val context: Context) {
         val sb = StringBuilder()
         val start = System.nanoTime()
         engine.sendUserPrompt(user, predictLength = MAX_NEW_TOKENS).collect { sb.append(it) }
-        Log.i(TAG, "translate: reload=$didReload ${(System.nanoTime() - start) / 1_000_000} ms, ${text.length} chars, ctx=${context.trim().length}")
-        sb.toString().substringBefore(HyMtChatTemplate.EOS).trim()
+        val ms = (System.nanoTime() - start) / 1_000_000
+        Run(sb.toString().substringBefore(HyMtChatTemplate.EOS).trim(), ms, didReload)
     }
 
     /**

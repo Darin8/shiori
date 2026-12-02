@@ -31,9 +31,18 @@ class HyMt2Engine(
     override fun supports(pair: LanguagePair) =
         pair.source == SOURCE && pair.target.substringBefore('-') in TARGETS
 
+    /**
+     * Sends the plain translation prompt: [TranslationRequest.context] (the book text before the sentence) is
+     * deliberately not passed. Measured on a Galaxy Z Fold with HyMtPromptBench (androidTest): with the English or
+     * Chinese background prompt, the HY-MT1.5 contextual prompt, or a short context, the subject of 『つまり、棚の中身まで
+     * 覚えてない。』 stayed "I" (should be "you"); one sentence improved slightly; twice the model translated the
+     * background instead of the sentence (13 s and 41 s, wrong output); and a call took 3.0-3.7 s against ~0.6 s
+     * without. No gain on the subject, a runaway risk and ~5x the latency. Re-run HyMtPromptBench if a better model
+     * or prompt comes along.
+     */
     override suspend fun translate(request: TranslationRequest): String {
         if (!pack.isInstalled()) throw TranslationException("$DISPLAY_NAME is not downloaded")
-        return engine().translate(request.text, request.pair.target, pack.dir.absolutePath, AVAIL_MEM_FLOOR, request.context)
+        return engine().translate(request.text, request.pair.target, pack.dir.absolutePath, AVAIL_MEM_FLOOR)
     }
 
     companion object {

@@ -1,5 +1,7 @@
 package app.shiori.book
 
+import app.shiori.layout.Sentences
+
 /**
  * The book text sent along as context when the reader translates a sentence or a selection: what comes before it,
  * so a line like 「いつもどおりと思っちゃってる」 can be read with the lines it refers to.
@@ -32,13 +34,13 @@ object ReaderContext {
         return window.trim()
     }
 
-    /** True if a sentence may start at [i]: after a line break, or after 。！？… (and closing quotes that follow them). */
+    /** True if a sentence may start at [i]: after a line break, or after 。！？ or a …… that ends a sentence (and closing quotes that follow them). */
     private fun boundaryAt(s: String, i: Int): Boolean {
         val next = s[i]
         if (next in CLOSERS || next in TERMINAL) return false // still part of the sentence that just ended
         var j = i - 1
         if (s[j] == '\n') return true
         while (j > 0 && s[j] in CLOSERS) j--
-        return s[j] in TERMINAL
+        return s[j] in TERMINAL && Sentences.terminalEnds(s, j)
     }
 }

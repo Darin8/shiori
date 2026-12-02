@@ -533,13 +533,26 @@
 
   // ── selecting text ────────────────────────────────────────────────────────
 
-  // Mirrors Sentences.kt: sentences end at 。！？!?… and closing quotes/brackets after them; a line break ends one too.
+  // Mirrors Sentences.kt: sentences end at 。！？!? and closing quotes/brackets after them; a line break ends one too. A run
+  // of …/‥ ends one only before the end of the text or whitespace (それは……たしかに is one sentence), or after a 。！？ mark.
   const TERMINAL = '。．！？!?…‥';
   const CLOSERS = "」』）】〕》〉)]}”’\"'";
+  const ELLIPSIS = '…‥';
+  const terminalEnds = (text, p) => {
+    if (!ELLIPSIS.includes(text[p])) return true;
+    if (p + 1 < text.length && ELLIPSIS.includes(text[p + 1])) return false;
+    let s = p;
+    while (s > 0 && ELLIPSIS.includes(text[s - 1])) s--;
+    if (s > 0 && TERMINAL.includes(text[s - 1])) return true;
+    let q = p + 1;
+    if (q < text.length && TERMINAL.includes(text[q])) return false;
+    while (q < text.length && CLOSERS.includes(text[q])) q++;
+    return q >= text.length || /\s/.test(text[q]);
+  };
   const endsSentenceAt = (text, i) => {
     let k = i;
     while (k >= 0 && CLOSERS.includes(text[k])) k--;
-    return k >= 0 && TERMINAL.includes(text[k]);
+    return k >= 0 && TERMINAL.includes(text[k]) && terminalEnds(text, k);
   };
   /** [start, end) of the sentence containing [index] in [text] ([0, 0] for empty text). */
   function sentenceBounds(text, index) {
@@ -549,11 +562,11 @@
     while (start > 0) {
       const prev = text[start - 1];
       if (prev === '\n') break;
-      if (TERMINAL.includes(prev) || (CLOSERS.includes(prev) && start >= 2 && endsSentenceAt(text, start - 1))) break;
+      if (endsSentenceAt(text, start - 1)) break;
       start--;
     }
     let end = i;
-    while (end < text.length && text[end] !== '\n' && !TERMINAL.includes(text[end])) end++;
+    while (end < text.length && text[end] !== '\n' && !(TERMINAL.includes(text[end]) && terminalEnds(text, end))) end++;
     while (end < text.length && TERMINAL.includes(text[end])) end++;
     while (end < text.length && CLOSERS.includes(text[end])) end++;
     while (start < end && /\s/.test(text[start])) start++;
