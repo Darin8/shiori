@@ -48,6 +48,13 @@ body.vertical #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-ri
 body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-top: 10px !important; }
 ::highlight(shiori-lookup) { background-color: var(--hl); }
 
+#content .ttu-chapter-error::before { content: attr(data-note); font: 13px var(--sans-stack); color: var(--meta); }
+
+/* ttsu's character counter: explored / total (percent), bottom right, over the text and under the bars and sheets. */
+#counter { position: fixed; z-index: 5; pointer-events: none; font: 12px var(--sans-stack); color: var(--meta);
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+  right: max(10px, env(safe-area-inset-right)); bottom: max(4px, env(safe-area-inset-bottom)); }
+
 /* Chrome around the page */
 .bar { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 4px;
   background: var(--panel); border-color: var(--outline); border-style: solid; border-width: 0;

@@ -3,12 +3,19 @@
  * Reader.next()/prev()/highlight()/clearHighlight() afterwards. Everything the app needs back goes through
  * window.ShioriBridge (an @JavascriptInterface): ready, tap, progress (= save bookmark), saveSettings, close, bars.
  *
- * Book styling follows ッツ Ebook Reader: the book's stylesheets are combined and run through ttsu's formatter
- * (ttu-css.js), and each chapter is wrapped the way ttsu wraps it. Bookmarks follow ttsu too: the bookmark is where the
- * book reopens; the 栞 button sets it, and auto bookmark sets it once a page has been left alone for a few seconds.
+ * The whole book is one continuous scroll, like ッツ Ebook Reader: init fetches every spine item and appends them all to
+ * #content, each in a <div class="ttu-chapter" data-chapter="i"> around ttsu's html/body wrappers. Swipes scroll freely
+ * through the book (vertical text scrolls horizontally, right to left); next()/prev() move one screen less a line.
+ * Contents, chapter buttons, links and goTo() scroll within the document instead of loading anything.
  *
- * Text offsets everywhere are counts of characters in the chapter's text with ruby readings (<rt>, <rp>) left out,
- * so a position survives font, size and direction changes.
+ * Book styling follows ッツ Ebook Reader: the book's stylesheets are combined and run through ttsu's formatter
+ * (ttu-css.js). Bookmarks follow ttsu too: the bookmark is where the book reopens; the 栞 button sets it, and auto
+ * bookmark sets it once a page has been left alone for a few seconds.
+ *
+ * A position is (chapter, offset): the chapter is the spine index, the offset counts characters in that chapter's
+ * text with ruby readings (<rt>, <rp>) left out, measured inside its .ttu-chapter element, so it survives font, size
+ * and direction changes. The current chapter (bars, contents) is the chapter of the first visible character. The
+ * counter at the bottom right shows explored / total characters counted by ttsu's rule (see countChars).
  */
 (function () {
   'use strict';
@@ -26,9 +33,10 @@
 
   const state = {
     base: '', spine: [], toc: [], title: '',
-    chapter: 0, loading: false,
+    chapter: 0, chapters: [], total: 0, // chapters: [{el, nodes, offs, text, count, before}]
     // ttsu's defaults: 20px, line height 1.65, auto bookmark after 3 s.
     settings: { vertical: true, fontSize: 20, lineHeight: 1.65, theme: 'dark', sans: false, autoBookmark: true, autoBookmarkTime: 3 },
+    anchor: null, // {chapter, offset} the layout is held on while images load, until the reader moves
     lastTap: null, // { block, index }
     bookmark: null, // { chapter, offset }
   };
@@ -80,6 +88,57 @@
   }
 
   const blockText = (block) => textNodes(block).map((n) => n.data).join('');
+
+  /*
+   * Character counting is ported from ッツ Ebook Reader's get-character-count (BSD-3-Clause, Copyright (c) 2026
+   * ッツ Reader Authors): only Japanese characters, digits and letters count; punctuation, spaces and symbols do not.
+   * Like ttsu we count code points (Array.from). Furigana never reaches this: it works on the ruby-free text.
+   */
+  const NOT_COUNTED = /[^0-9A-Z○◯々-〇〻ぁ-ゖゝ-ゞァ-ヺー０-９Ａ-Ｚｦ-ﾝ\p{Radical}\p{Unified_Ideograph}]+/gimu;
+  const countChars = (text) => Array.from(text.replace(NOT_COUNTED, '')).length;
+
+  const chapterEl = (i) => (state.chapters[i] ? state.chapters[i].el : null);
+  const chapterOf = (node) => {
+    const el = node && (node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
+    const c = el && el.closest && el.closest('.ttu-chapter');
+    return c ? Number(c.dataset.chapter) : -1;
+  };
+
+  /** Indexes each chapter once, after load: its text nodes, their offsets, the ruby-free text and character counts. */
+  function indexChapters() {
+    let before = 0;
+    for (const c of state.chapters) {
+      c.nodes = textNodes(c.el);
+      c.offs = new Map();
+      let t = 0;
+      const parts = [];
+      for (const n of c.nodes) { c.offs.set(n, t); t += n.data.length; parts.push(n.data); }
+      c.text = parts.join('');
+      c.count = countChars(c.text);
+      c.before = before;
+      before += c.count;
+    }
+    state.total = before;
+  }
+
+  /** Offset of (node, offset) within its chapter's ruby-free text, or -1. */
+  function chapterOffset(i, node, offset) {
+    const c = state.chapters[i];
+    const o = c && c.offs.get(node);
+    return o === undefined ? -1 : o + offset;
+  }
+
+  /** (node, offset) for a ruby-free offset within chapter [i]; clamps to the end. */
+  function chapterPoint(i, target) {
+    const c = state.chapters[i];
+    if (!c || !c.nodes.length) return null;
+    for (const n of c.nodes) {
+      const o = c.offs.get(n);
+      if (target <= o + n.data.length) return { node: n, offset: Math.max(0, target - o) };
+    }
+    const last = c.nodes[c.nodes.length - 1];
+    return { node: last, offset: last.data.length };
+  }
 
   // ── chapters ──────────────────────────────────────────────────────────────
 
@@ -143,34 +202,46 @@
     $('book-style').textContent = formatted;
   }
 
-  async function showChapter(i, at /* {offset} | {end:true} | {fragment} */) {
-    if (i < 0 || i >= state.spine.length || state.loading) return false;
-    state.loading = true;
-    try {
-      const frag = await fetchChapter(i);
-      clearHighlight();
-      content.replaceChildren(frag);
-      state.chapter = i;
-      await imagesSettled();
-      if (at && at.end) scrollToEnd();
-      else if (at && at.fragment) scrollToFragment(at.fragment);
-      else scrollToOffset(at && at.offset ? at.offset : 0);
-      updateBars();
-      updateProgress();
-      return true;
-    } catch (e) {
-      flash('Could not open this chapter: ' + e.message);
-      return false;
-    } finally {
-      state.loading = false;
+  /** Fetches every chapter, a few at a time, keeping spine order. A chapter that fails becomes a small inline note. */
+  async function fetchAll(onProgress) {
+    const out = new Array(state.spine.length);
+    let next = 0, done = 0;
+    async function worker() {
+      while (next < out.length) {
+        const i = next++;
+        try { out[i] = { frag: await fetchChapter(i) }; } catch (e) { out[i] = { error: e.message }; }
+        onProgress(++done, out.length);
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(6, out.length) }, worker));
+    return out;
+  }
+
+  function buildChapters(results) {
+    const els = results.map((r, i) => {
+      const el = document.createElement('div');
+      el.className = 'ttu-chapter';
+      el.dataset.chapter = String(i);
+      if (r.frag) el.appendChild(r.frag);
+      else {
+        // The note is a pseudo-element, so it is not text and never counted.
+        const note = document.createElement('div');
+        note.className = 'ttu-chapter-error';
+        note.dataset.note = 'Could not load ' + state.spine[i] + ' (' + r.error + ')';
+        el.appendChild(note);
+      }
+      return el;
+    });
+    content.replaceChildren(...els);
+    state.chapters = els.map((el) => ({ el, nodes: [], offs: new Map(), text: '', count: 0, before: 0 }));
+    indexChapters();
   }
 
   function imagesSettled() {
     const imgs = Array.from(content.querySelectorAll('img')).filter((im) => !im.complete);
     return Promise.race([
       Promise.all(imgs.map((im) => new Promise((r) => { im.onload = im.onerror = r; }))),
-      new Promise((r) => setTimeout(r, 1500)),
+      new Promise((r) => setTimeout(r, 3000)),
     ]);
   }
 
@@ -179,17 +250,11 @@
   const vertical = () => state.settings.vertical;
   const linePx = () => state.settings.fontSize * state.settings.lineHeight;
 
-  /** How far into the chapter the viewport is, 0..1. Vertical scrollLeft runs from 0 to negative. */
-  function scrolled() {
-    if (vertical()) {
-      const max = viewport.scrollWidth - viewport.clientWidth;
-      return max <= 0 ? 1 : Math.min(1, Math.abs(viewport.scrollLeft) / max);
-    }
-    const max = viewport.scrollHeight - viewport.clientHeight;
-    return max <= 0 ? 1 : Math.min(1, viewport.scrollTop / max);
-  }
-
-  const atEnd = () => scrolled() >= 0.999;
+  /** Pixels left to scroll towards the end. Vertical scrollLeft runs from 0 to negative. */
+  const remaining = () => (vertical()
+    ? viewport.scrollWidth - viewport.clientWidth - Math.abs(viewport.scrollLeft)
+    : viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop);
+  const atEnd = () => remaining() < 2;
   const atStart = () => (vertical() ? Math.abs(viewport.scrollLeft) < 2 : viewport.scrollTop < 2);
 
   /** One page, less one line so a line cut by the edge is shown whole on the next page. */
@@ -198,23 +263,16 @@
     else viewport.scrollBy({ top: dir * (viewport.clientHeight - linePx()), behavior: 'instant' });
   }
 
-  async function next() {
+  function next() {
     clearHighlight();
-    if (atEnd()) { if (state.chapter < state.spine.length - 1) await showChapter(state.chapter + 1, { offset: 0 }); else flash('End of book'); }
-    else step(1);
+    if (atEnd()) flash('End of book'); else step(1);
     userMoved();
   }
 
-  async function prev() {
+  function prev() {
     clearHighlight();
-    if (atStart()) { if (state.chapter > 0) await showChapter(state.chapter - 1, { end: true }); }
-    else step(-1);
+    if (!atStart()) step(-1);
     userMoved();
-  }
-
-  function scrollToEnd() {
-    if (vertical()) viewport.scrollLeft = -(viewport.scrollWidth - viewport.clientWidth);
-    else viewport.scrollTop = viewport.scrollHeight;
   }
 
   /** Puts [rect] (viewport coordinates) at the reading start edge. */
@@ -223,30 +281,56 @@
     else viewport.scrollTop += rect.top - 8;
   }
 
-  function scrollToOffset(offset) {
-    if (vertical()) viewport.scrollLeft = 0; else viewport.scrollTop = 0;
-    if (!offset) return;
-    const p = pointAt(content, offset);
-    if (!p) return;
-    const r = document.createRange();
-    r.setStart(p.node, p.offset);
-    r.setEnd(p.node, Math.min(p.node.data.length, p.offset + 1));
-    const rect = r.getBoundingClientRect();
-    if (rect.width || rect.height) bringToStart(rect);
+  /** Scrolls chapter [i] to [offset] (its start when 0 or the chapter has no text there). */
+  function scrollToOffset(i, offset) {
+    const el = chapterEl(i);
+    if (!el) return;
+    const p = offset ? chapterPoint(i, offset) : null;
+    let rect = null;
+    if (p) {
+      const r = document.createRange();
+      r.setStart(p.node, p.offset);
+      r.setEnd(p.node, Math.min(p.node.data.length, p.offset + 1));
+      rect = r.getBoundingClientRect();
+      if (!rect.width && !rect.height) rect = null;
+    }
+    if (!rect && i === 0) { if (vertical()) viewport.scrollLeft = 0; else viewport.scrollTop = 0; return; }
+    bringToStart(rect || el.getBoundingClientRect());
   }
 
-  function scrollToFragment(id) {
-    const el = id && document.getElementById(id);
-    if (vertical()) viewport.scrollLeft = 0; else viewport.scrollTop = 0;
-    if (el) bringToStart(el.getBoundingClientRect());
+  function scrollToFragment(i, id) {
+    const el = chapterEl(i);
+    if (!el) return;
+    let target = null;
+    try { target = id ? el.querySelector('#' + CSS.escape(id)) : null; } catch (e) { target = null; }
+    bringToStart((target || el).getBoundingClientRect());
   }
 
-  /** Ruby-free offset of the first character at the reading start of the viewport. */
+  /** Moves to chapter [i]: its start, a fragment in it, or an offset. */
+  function goToChapter(i, at) {
+    if (!chapterEl(i)) return false;
+    clearHighlight();
+    if (at && at.fragment) scrollToFragment(i, at.fragment);
+    else scrollToOffset(i, at && at.offset ? at.offset : 0);
+    state.anchor = null;
+    updateProgress();
+    return true;
+  }
+
+  /** {chapter, offset} of the first character at the reading start of the viewport. */
   function firstVisibleOffset() {
     // The bars and dialogs sit over the text; take them out of hit-testing while probing.
-    const overlays = [$('topbar'), $('bottombar'), $('toc'), $('settings'), $('message')];
+    const overlays = ['topbar', 'bottombar', 'toc', 'settings', 'message'].map($).filter((e) => !e.classList.contains('hidden'));
     overlays.forEach((e) => { e.style.visibility = 'hidden'; });
     try { return probeFirstVisible(); } finally { overlays.forEach((e) => { e.style.visibility = ''; }); }
+  }
+
+  /** Whether the character at (node, offset) is on screen. */
+  function charOnScreen(node, offset) {
+    const o = Math.min(offset, node.data.length - 1);
+    if (o < 0) return false;
+    const b = charRect(node, o);
+    return !!b && b.right > 0 && b.left < viewport.clientWidth && b.bottom > 0 && b.top < viewport.clientHeight;
   }
 
   function probeFirstVisible() {
@@ -261,38 +345,57 @@
     for (const [x, y] of probes) {
       const c = document.caretRangeFromPoint(x, y);
       if (c && content.contains(c.startContainer) && c.startContainer.nodeType === Node.TEXT_NODE) {
-        const o = offsetOf(content, c.startContainer, c.startOffset);
-        if (o >= 0) return o;
+        const i = chapterOf(c.startContainer);
+        const o = i >= 0 ? chapterOffset(i, c.startContainer, c.startOffset) : -1;
+        // Over an image the caret lands on the nearest text, which may be off screen.
+        if (o >= 0 && charOnScreen(c.startContainer, c.startOffset)) return { chapter: i, offset: o };
       }
     }
-    // Fall back to the first text node whose box is on screen.
-    for (const n of textNodes(content)) {
-      const r = document.createRange();
-      r.selectNodeContents(n);
-      const b = r.getBoundingClientRect();
-      if (b.right > 0 && b.left < viewport.clientWidth && b.bottom > 0 && b.top < viewport.clientHeight) {
-        return offsetOf(content, n, 0);
+    // Fall back to chapters whose box meets the viewport (never the whole book's text): the first text node of
+    // one that is on screen, or the chapter's start when it has none on screen (a cover image).
+    const W = viewport.clientWidth, H = viewport.clientHeight;
+    for (let i = 0; i < state.chapters.length; i++) {
+      const cb = state.chapters[i].el.getBoundingClientRect();
+      if (!(cb.right > 0 && cb.left < W && cb.bottom > 0 && cb.top < H)) continue;
+      for (const n of state.chapters[i].nodes) {
+        const r = document.createRange();
+        r.selectNodeContents(n);
+        const b = r.getBoundingClientRect();
+        if (b.right > 0 && b.left < W && b.bottom > 0 && b.top < H) return { chapter: i, offset: chapterOffset(i, n, 0) };
       }
+      return { chapter: i, offset: 0 };
     }
-    return 0;
+    return { chapter: Math.min(state.chapter, Math.max(0, state.chapters.length - 1)), offset: 0 };
   }
 
   // ── progress and bookmarks ────────────────────────────────────────────────
 
-  const fraction = () => (state.chapter + scrolled()) / Math.max(1, state.spine.length);
+  /** Characters explored (counted before [pos]). */
+  function explored(pos) {
+    const c = state.chapters[pos.chapter];
+    return c ? c.before + countChars(c.text.slice(0, pos.offset)) : 0;
+  }
+  const fractionOf = (n) => (state.total > 0 ? Math.min(1, Math.max(0, n / state.total)) : 0);
 
-  /** The bottom bar's position readout (live; the bookmark is saved separately). */
-  function updateProgress() {
-    $('progress').textContent = Math.round(fraction() * 100) + '%  ·  ' + (state.chapter + 1) + ' / ' + state.spine.length;
+  /** Follows the first visible character: current chapter, bars, bottom bar readout and the character counter. */
+  function updateProgress(pos) {
+    if (!state.chapters.length) return null;
+    pos = pos || firstVisibleOffset();
+    if (pos.chapter !== state.chapter) { state.chapter = pos.chapter; updateBars(); }
+    const n = explored(pos);
+    $('counter').textContent = n + ' / ' + state.total + ' (' + (fractionOf(n) * 100).toFixed(2) + '%)';
+    $('progress').textContent = (state.chapter + 1) + ' / ' + state.spine.length;
+    return { pos, n };
   }
 
   /** Saves the current page as the bookmark, where the book reopens. */
   function bookmark(manual) {
     clearTimeout(autoTimer);
     autoTimer = 0;
-    const offset = firstVisibleOffset();
-    state.bookmark = { chapter: state.chapter, offset };
-    bridge.progress(state.chapter, offset, fraction());
+    const cur = updateProgress();
+    if (!cur) return;
+    state.bookmark = { chapter: cur.pos.chapter, offset: cur.pos.offset };
+    bridge.progress(cur.pos.chapter, cur.pos.offset, fractionOf(cur.n));
     $('bookmark-btn').classList.add('set');
     if (manual) flash('Bookmarked');
   }
@@ -300,6 +403,7 @@
   /** A page change the reader caused. With auto bookmark on, the page becomes the bookmark once left alone. */
   let autoTimer = 0;
   function userMoved() {
+    state.anchor = null;
     updateProgress();
     $('bookmark-btn').classList.remove('set');
     clearTimeout(autoTimer);
@@ -317,8 +421,15 @@
   // Scrolls by swipe or wheel are the reader's; scrolls the page makes itself (restoring, relayout) are not.
   let lastInput = 0;
   for (const ev of ['touchstart', 'touchmove', 'wheel', 'pointerdown']) {
-    viewport.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true });
+    viewport.addEventListener(ev, () => { lastInput = Date.now(); state.anchor = null; }, { passive: true });
   }
+  // Images that finish loading after the first layout move the text; until the reader moves, hold the restored place.
+  let anchorTimer = 0;
+  content.addEventListener('load', () => {
+    if (!state.anchor) return;
+    clearTimeout(anchorTimer);
+    anchorTimer = setTimeout(() => { if (state.anchor) scrollToOffset(state.anchor.chapter, state.anchor.offset); }, 100);
+  }, true);
   let scrollTimer = 0;
   viewport.addEventListener('scroll', () => {
     clearTimeout(scrollTimer);
@@ -389,10 +500,9 @@
   function followLink(href) {
     if (!href.startsWith(state.base)) return;
     const path = decodeURIComponent(href.slice(state.base.length).split('#')[0]);
-    const frag = href.includes('#') ? href.split('#')[1] : null;
+    const frag = href.includes('#') ? decodeURIComponent(href.split('#')[1]) : null;
     const i = state.spine.indexOf(path);
-    if (i === state.chapter && frag) { scrollToFragment(frag); userMoved(); }
-    else if (i >= 0) showChapter(i, { fragment: frag }).then((ok) => ok && userMoved());
+    if (i >= 0 && goToChapter(i, { fragment: frag })) userMoved();
   }
 
   // ── bars, contents, settings ──────────────────────────────────────────────
@@ -435,7 +545,7 @@
         ev.stopPropagation();
         $('toc').classList.add('hidden');
         toggleBars(false);
-        showChapter(t.spineIndex, { fragment: t.fragment }).then((ok) => ok && userMoved());
+        if (goToChapter(t.spineIndex, { fragment: t.fragment })) userMoved();
       });
       list.appendChild(b);
     }
@@ -481,14 +591,14 @@
   };
 
   /** Re-lays the page out, keeping the reader on the same character. */
-  function applySettings(save, keep = content.childNodes.length ? firstVisibleOffset() : 0) {
+  function applySettings(save, keep = state.chapters.length ? firstVisibleOffset() : null) {
     const s = state.settings;
     document.body.className = [s.vertical ? 'vertical' : 'horizontal', s.theme, s.sans ? 'sans' : ''].join(' ').trim();
     document.documentElement.style.setProperty('--font-size', s.fontSize + 'px');
     document.documentElement.style.setProperty('--line', String(s.lineHeight));
     updateBars();
     renderSettings();
-    if (content.childNodes.length) scrollToOffset(keep);
+    if (keep) scrollToOffset(keep.chapter, keep.offset);
     if (save) bridge.saveSettings(JSON.stringify(s));
     updateProgress();
   }
@@ -498,7 +608,7 @@
   button('toc-btn', showToc);
   /** Changes a setting, measuring the reading position BEFORE the change (the probe depends on the layout). */
   const change = (fn) => () => {
-    const keep = content.childNodes.length ? firstVisibleOffset() : 0;
+    const keep = state.chapters.length ? firstVisibleOffset() : null;
     fn(state.settings);
     applySettings(true, keep);
   };
@@ -506,17 +616,19 @@
   button('settings-btn', showSettings);
   document.querySelectorAll('#settings [data-act]').forEach((b) =>
     b.addEventListener('click', (e) => { e.stopPropagation(); change(ACTIONS[b.dataset.act])(); }));
-  button('prev-ch', () => showChapter(state.chapter - 1, { offset: 0 }).then((ok) => ok && userMoved()));
-  button('next-ch', () => showChapter(state.chapter + 1, { offset: 0 }).then((ok) => ok && userMoved()));
+  button('prev-ch', () => { if (goToChapter(state.chapter - 1)) userMoved(); });
+  button('next-ch', () => { if (goToChapter(state.chapter + 1)) userMoved(); });
 
+  /** A short message; [ms] 0 keeps it up until hideMessage(). */
   let flashTimer = 0;
-  function flash(text) {
+  function flash(text, ms = 2200) {
     const m = $('message');
     m.textContent = text;
     m.classList.remove('hidden');
     clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => m.classList.add('hidden'), 2200);
+    if (ms) flashTimer = setTimeout(() => m.classList.add('hidden'), ms);
   }
+  const hideMessage = () => { clearTimeout(flashTimer); $('message').classList.add('hidden'); };
 
   // Keyboard (desktop testing; the app forwards gamepad keys as next/prev itself).
   document.addEventListener('keydown', (e) => {
@@ -535,21 +647,38 @@
 
   // ── entry points for the app ──────────────────────────────────────────────
 
+  let initToken = 0;
   window.Reader = {
     /**
      * config: {base, spine:[path], styles:[path], toc:[{title,spineIndex,fragment,depth}], title,
      *          chapter, offset (the bookmark), settings}
      */
     async init(config) {
+      const token = ++initToken;
       Object.assign(state, {
         base: config.base, spine: config.spine, toc: config.toc || [], title: config.title || '',
+        chapters: [], total: 0, anchor: null,
       });
       Object.assign(state.settings, config.settings || {});
+      content.replaceChildren();
+      $('counter').textContent = '';
       applySettings(false);
       await loadBookStyles(config.styles);
-      const chapter = Math.min(config.chapter || 0, state.spine.length - 1);
-      state.bookmark = { chapter, offset: config.offset || 0 };
-      await showChapter(chapter, { offset: config.offset || 0 });
+      const chapter = Math.max(0, Math.min(config.chapter || 0, state.spine.length - 1));
+      const offset = config.offset || 0;
+      state.chapter = chapter;
+      state.bookmark = { chapter, offset };
+      flash('Loading…', 0);
+      const results = await fetchAll((n, total) => { if (token === initToken) flash('Loading… ' + n + ' / ' + total, 0); });
+      if (token !== initToken) return;
+      buildChapters(results);
+      await imagesSettled();
+      if (token !== initToken) return;
+      hideMessage();
+      scrollToOffset(chapter, offset);
+      state.anchor = { chapter, offset };
+      updateBars();
+      updateProgress();
       $('bookmark-btn').classList.add('set');
     },
     next, prev, highlight, clearHighlight, flushAutoBookmark,
@@ -561,7 +690,7 @@
       return false;
     },
     toggleBars: () => toggleBars(),
-    goTo: (chapter, offset) => showChapter(chapter, { offset }),
+    goTo: (chapter, offset) => goToChapter(chapter, { offset }),
     // For tests.
     _state: state, _firstVisibleOffset: firstVisibleOffset, _textOf: () => blockText(content),
   };

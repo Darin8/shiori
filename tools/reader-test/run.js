@@ -64,6 +64,13 @@ async function charCenter(page, ch, n = 0) {
 
 const lastCall = (page, kind) => page.evaluate((k) => window.calls.filter((c) => c[0] === k).pop(), kind);
 const settle = (page) => page.waitForTimeout(400);
+const fvo = (page) => page.evaluate(() => window.Reader._firstVisibleOffset());
+const offsetNow = async (page) => (await fvo(page)).offset;
+const counter = async (page) => {
+  const t = await page.evaluate(() => document.getElementById('counter').textContent);
+  const m = /^(\d+) \/ (\d+) \((\d+\.\d\d)%\)$/.exec(t);
+  return { text: t, ok: !!m, explored: m ? +m[1] : -1, total: m ? +m[2] : -1, pct: m ? +m[3] : -1 };
+};
 
 (async () => {
   const browser = await chromium.launch();
@@ -95,8 +102,20 @@ const settle = (page) => page.waitForTimeout(400);
     check(`${label}: book line-height and indent are the reader's`, css.pLine === (24 * 1.65).toFixed(1).replace(/\.0$/, '') + 'px' && css.pIndent === '0px', `${css.pLine} ${css.pIndent}`);
     check(`${label}: ttsu wrappers carry html/body class and id`, css.wrappers === true);
     check(`${label}: book writing-mode does not override the setting`, css.mode === 'vertical-rl', css.mode);
-    check(`${label}: starts at chapter start (offset 0)`, (await page.evaluate(() => window.Reader._firstVisibleOffset())) <= 2,
-      String(await page.evaluate(() => window.Reader._firstVisibleOffset())));
+    check(`${label}: starts at chapter start (offset 0)`, (await offsetNow(page)) <= 2, JSON.stringify(await fvo(page)));
+    check(`${label}: whole book loaded as one document, in order`, await page.evaluate(() => {
+      const cs = Array.from(document.querySelectorAll('#content > .ttu-chapter'));
+      return cs.length === 3 && cs.every((c, i) => c.dataset.chapter === String(i) && c.querySelector('.ttu-book-html-wrapper'));
+    }));
+    const c0 = await counter(page);
+    check(`${label}: counter text format`, c0.ok, c0.text);
+    check(`${label}: counter starts at 0 and is bottom right, unobtrusive`, c0.explored === 0 && c0.total > 1000 && await page.evaluate(() => {
+      const e = document.getElementById('counter'), r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      return r.width > 0 && Math.abs(innerWidth - r.right) < 24 && Math.abs(innerHeight - r.bottom) < 12 && cs.pointerEvents === 'none' &&
+        cs.fontVariantNumeric.includes('tabular-nums') && cs.fontSize === '12px';
+    }), c0.text);
+    check(`${label}: bottom bar shows the chapter position`, (await page.evaluate(() => document.getElementById('progress').textContent)) === '1 / 3');
+    await page.evaluate(() => { document.querySelector('.ttu-chapter').dataset.mark = 'kept'; });
     await page.screenshot({ path: `${shots}/${label}-vertical-dark.png` });
 
     // Tap 猫 (body text, not its ruby): the bridge gets the paragraph text without ruby and the index of 猫.
@@ -122,7 +141,7 @@ const settle = (page) => page.waitForTimeout(400);
     // Page forward until the chapter changes; offsets must grow monotonically.
     let last = -1, monotonic = true, pages = 0;
     while ((await page.evaluate(() => window.Reader._state.chapter)) === 0 && pages < 60) {
-      const o = await page.evaluate(() => window.Reader._firstVisibleOffset());
+      const o = await offsetNow(page);
       if (o <= last) monotonic = false;
       last = o;
       await page.evaluate(() => window.Reader.next());
@@ -130,11 +149,36 @@ const settle = (page) => page.waitForTimeout(400);
       pages++;
     }
     check(`${label}: paging moves forward through chapter 1`, monotonic && pages > 1, `pages=${pages}`);
-    check(`${label}: next at chapter end opens chapter 2`, (await page.evaluate(() => window.Reader._state.chapter)) === 1);
+    check(`${label}: next past chapter 1's end continues into chapter 2 in the same document`,
+      (await page.evaluate(() => window.Reader._state.chapter)) === 1 && await page.evaluate(() => document.querySelector('.ttu-chapter').dataset.mark === 'kept'));
+    const c1 = await counter(page);
+    check(`${label}: counter explored grows with paging`, c1.ok && c1.explored > c0.explored && c1.total === c0.total && c1.pct > 0, `${c0.text} -> ${c1.text}`);
     await page.evaluate(() => window.Reader.prev());
     await settle(page);
-    check(`${label}: prev at chapter start returns to chapter 1's end`,
-      (await page.evaluate(() => window.Reader._state.chapter)) === 0 && (await page.evaluate(() => window.Reader._firstVisibleOffset())) > 300);
+    check(`${label}: prev from chapter 2's start returns to chapter 1's end`,
+      (await page.evaluate(() => window.Reader._state.chapter)) === 0 && (await offsetNow(page)) > 300);
+    const c2 = await counter(page);
+    check(`${label}: counter explored shrinks when paging back`, c2.explored < c1.explored, `${c1.text} -> ${c2.text}`);
+
+    // Plain scrolling (a swipe), not next(): from the last screen of chapter 1 one more screen shows chapter 2's text.
+    const swipe = await page.evaluate(async () => {
+      const R = window.Reader, v = document.getElementById('viewport');
+      const ch = R._state.chapters;
+      R.goTo(0, ch[0].text.length);
+      await new Promise((r) => setTimeout(r, 100));
+      const startedIn = R._firstVisibleOffset().chapter;
+      // Half a screen on: chapter 1's tail has left the start edge and chapter 2 (short in this book) fills the screen.
+      if (R._state.settings.vertical) v.scrollBy({ left: -v.clientWidth / 2, behavior: 'instant' }); else v.scrollBy({ top: v.clientHeight / 2, behavior: 'instant' });
+      await new Promise((r) => setTimeout(r, 300));
+      const pos = R._firstVisibleOffset();
+      const el = ch[1].el.getBoundingClientRect();
+      return { startedIn, pos, chapter2Visible: el.right > 0 && el.left < innerWidth && el.bottom > 0 && el.top < innerHeight,
+        bar: document.getElementById('chapter-title').textContent };
+    });
+    check(`${label}: scrolling past chapter 1's last screen shows chapter 2's text`,
+      swipe.startedIn === 0 && swipe.pos.chapter === 1 && swipe.chapter2Visible && swipe.bar === '第二章', JSON.stringify(swipe));
+    await page.evaluate(() => window.Reader.goTo(0, 600));
+    await settle(page);
 
     // Auto bookmark: not straight away, then once the page has been left alone (1 s here).
     const n0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
@@ -143,7 +187,7 @@ const settle = (page) => page.waitForTimeout(400);
     const n1 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
     await page.waitForTimeout(1000);
     const prog = await lastCall(page, 'progress');
-    const here = await page.evaluate(() => window.Reader._firstVisibleOffset());
+    const here = await offsetNow(page);
     const chapterNow = await page.evaluate(() => window.Reader._state.chapter);
     check(`${label}: auto bookmark waits, then saves the page`, n1 === n0 && prog && prog[1] === chapterNow && prog[2] === here && prog[3] > 0,
       `before=${n1 - n0} ${JSON.stringify(prog)} here=${here}`);
@@ -152,18 +196,19 @@ const settle = (page) => page.waitForTimeout(400);
     await page.evaluate(() => window.Reader.prev());
     await page.evaluate(() => window.Reader.flushAutoBookmark());
     const flushed = await lastCall(page, 'progress');
-    check(`${label}: pending auto bookmark is flushed on pause`, flushed[2] === (await page.evaluate(() => window.Reader._firstVisibleOffset())) && flushed[2] !== prog[2]);
+    check(`${label}: pending auto bookmark is flushed on pause`, flushed[2] === (await offsetNow(page)) && flushed[2] !== prog[2]);
     await page.evaluate(() => window.Reader.next());
 
     // Switch to horizontal keeps the place (within a line or two).
-    const keep = await page.evaluate(() => window.Reader._firstVisibleOffset());
+    const keepPos = await fvo(page);
+    const keep = keepPos.offset;
     await page.evaluate(() => window.Reader.toggleBars());
     await page.click('#settings-btn');
     await page.screenshot({ path: `${shots}/${label}-settings.png` });
     await page.click('[data-act=horizontal]');
     await settle(page);
-    const after = await page.evaluate(() => window.Reader._firstVisibleOffset());
-    check(`${label}: direction change keeps the place`, Math.abs(after - keep) < 80, `${keep} -> ${after}`);
+    const afterPos = await fvo(page);
+    check(`${label}: direction change keeps the place`, afterPos.chapter === keepPos.chapter && Math.abs(afterPos.offset - keep) < 80, `${JSON.stringify(keepPos)} -> ${JSON.stringify(afterPos)}`);
     await page.screenshot({ path: `${shots}/${label}-horizontal-bars.png` });
     await page.click('[data-act=light]');
     await page.evaluate(() => window.Reader.back());
@@ -179,7 +224,25 @@ const settle = (page) => page.waitForTimeout(400);
     await page.screenshot({ path: `${shots}/${label}-toc.png` });
     await page.click('#toc-list button:nth-child(3)');
     await settle(page);
-    check(`${label}: contents jumps to chapter 3`, (await page.evaluate(() => window.Reader._state.chapter)) === 2);
+    check(`${label}: contents scrolls to chapter 3 without reloading`, (await page.evaluate(() => window.Reader._state.chapter)) === 2 &&
+      await page.evaluate(() => document.querySelector('.ttu-chapter').dataset.mark === 'kept'));
+    // Chapter buttons scroll too.
+    await page.evaluate(() => window.Reader.toggleBars());
+    await page.click('#prev-ch');
+    await settle(page);
+    check(`${label}: 前章 scrolls to chapter 2's start`, (await page.evaluate(() => window.Reader._state.chapter)) === 1 && (await offsetNow(page)) <= 2, JSON.stringify(await fvo(page)));
+    await page.click('#next-ch');
+    await settle(page);
+    check(`${label}: 次章 scrolls to chapter 3's start`, (await page.evaluate(() => window.Reader._state.chapter)) === 2 && (await page.evaluate(() => document.getElementById('progress').textContent)) === '3 / 3');
+    await page.evaluate(() => window.Reader.toggleBars());
+
+    // End of book: the last screen has the counter near 100% and next() says so.
+    await page.evaluate(() => window.Reader.goTo(2, 1e9));
+    await settle(page);
+    for (let i = 0; i < 3; i++) await page.evaluate(() => window.Reader.next());
+    const cEnd = await counter(page);
+    check(`${label}: end of book flashes a message and the counter is near 100%`, cEnd.pct > 80 &&
+      (await page.evaluate(() => { const m = document.getElementById('message'); return !m.classList.contains('hidden') && m.textContent === 'End of book'; })), cEnd.text);
 
     // In-book link follows to its chapter.
     await page.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme: 'dark' } }));
@@ -202,20 +265,33 @@ const settle = (page) => page.waitForTimeout(400);
     check(`${label}: auto bookmark off saves only on 栞`, m1 === m0 && m2 === m0 + 1 && saved.autoBookmark === false, `${m0} ${m1} ${m2}`);
     await page.evaluate(() => window.Reader.toggleBars());
 
-    // Restore a saved position.
+    // Restore a saved position: (chapter 2, offset 150) of this 3-chapter book is the 2nd chapter's own text.
     const fresh = await open(browser, size);
+    const charVisible = (p, ch, off) => p.evaluate(([ch, off]) => {
+      const R = window.Reader, c = R._state.chapters[ch];
+      let node = null, o = 0;
+      for (const n of c.nodes) { const s = c.offs.get(n); if (off <= s + n.data.length) { node = n; o = off - s; break; } }
+      const r = document.createRange(); r.setStart(node, o); r.setEnd(node, Math.min(node.data.length, o + 1));
+      const b = r.getBoundingClientRect();
+      return b.right > 0 && b.left < innerWidth && b.bottom > 0 && b.top < innerHeight;
+    }, [ch, off]);
+    await fresh.evaluate((c) => window.Reader.init(c), config({ chapter: 1, offset: 150 }));
+    await settle(fresh);
+    const r1 = await fresh.evaluate(() => window.Reader._firstVisibleOffset());
+    check(`${label}: bookmark (chapter 2, offset 150) restores to chapter 2's text`, r1.chapter === 1 && Math.abs(r1.offset - 150) < 60 &&
+      (await charVisible(fresh, 1, 150)) && (await fresh.evaluate(() => document.getElementById('chapter-title').textContent)) === '第二章', JSON.stringify(r1));
     await fresh.evaluate((c) => window.Reader.init(c), config({ chapter: 2, offset: 900 }));
     await settle(fresh);
     const restored = await fresh.evaluate(() => window.Reader._firstVisibleOffset());
-    // Near a chapter's end the page cannot scroll further, so it may show from earlier than the target.
+    // Near the end of the book the page cannot scroll further, so it may show from earlier than the target.
     const clampedAtEnd = await fresh.evaluate(() => { const v = document.getElementById('viewport'); return Math.abs(v.scrollLeft) >= v.scrollWidth - v.clientWidth - 2; });
-    check(`${label}: saved position restores`, (await fresh.evaluate(() => window.Reader._state.chapter)) === 2 &&
-      (Math.abs(restored - 900) < 80 || (clampedAtEnd && restored < 900)), `${restored} clampedAtEnd=${clampedAtEnd}`);
+    check(`${label}: saved position restores`, restored.chapter === 2 && (await charVisible(fresh, 2, 900)) &&
+      (Math.abs(restored.offset - 900) < 80 || (clampedAtEnd && restored.offset < 900)), `${JSON.stringify(restored)} clampedAtEnd=${clampedAtEnd}`);
     // And mid-chapter, exactly (within a line).
     await fresh.evaluate((c) => window.Reader.init(c), config({ chapter: 0, offset: 700 }));
     await settle(fresh);
     const mid = await fresh.evaluate(() => window.Reader._firstVisibleOffset());
-    check(`${label}: mid-chapter position restores`, Math.abs(mid - 700) < 60, String(mid));
+    check(`${label}: mid-chapter position restores`, mid.chapter === 0 && Math.abs(mid.offset - 700) < 60, JSON.stringify(mid));
     await fresh.screenshot({ path: `${shots}/${label}-restored.png` });
     await fresh.close();
     await page.close();
