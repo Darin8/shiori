@@ -10,6 +10,7 @@ import app.shiori.dict.Deinflector
 import app.shiori.dict.DictSearch
 import app.shiori.dict.GlossIndexer
 import app.shiori.dict.DictionaryDb
+import app.shiori.dict.DictionaryDownloads
 import app.shiori.dict.Lookup
 import app.shiori.hotkey.HotkeyService
 import app.shiori.ocr.defaultOcrEngine
@@ -28,6 +29,8 @@ class ShioriApp : Application() {
         Deinflector(assets.open("japanese-transforms.json").bufferedReader().use { it.readText() })
     }
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
+    /** Recommended-dictionary downloads; they outlive the Settings page. */
+    val downloads by lazy { DictionaryDownloads(cacheDir, { dictionaryDb }) }
     val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
     /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
     val glossIndexer by lazy { GlossIndexer(dictionaryDb) }
@@ -51,6 +54,8 @@ class ShioriApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // A download or import killed with the app leaves temp files in the cache; nothing is running yet.
+        DictionaryDownloads.deleteStaleTempFiles(cacheDir)
         translationSettings = TranslationSettings.load(prefs)
         prefs.registerOnSharedPreferenceChangeListener(translationPrefsListener)
         // The on-device translation models are gone; free the space they took (once, off the main thread).
