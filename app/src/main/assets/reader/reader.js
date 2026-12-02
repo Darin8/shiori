@@ -33,13 +33,16 @@
   const BLOCKS = 'p,div,li,h1,h2,h3,h4,h5,h6,blockquote,td,th,dd,dt,figcaption,section,article,body';
   const DROP = 'script,style,link,meta,iframe,object,embed,noscript,form,input,button,audio,video';
   const SHEETS = ['toc', 'settings'];
+  const HINT = 'Tap a word to look it up. Long-press a sentence to pick sentences to translate.';
   const CONTEXT_CHARS = 400; // book text before a tap, sent to the app as translation context
 
   const state = {
     base: '', spine: [], toc: [], title: '',
     chapter: 0, chapters: [], total: 0, // chapters: [{el, nodes, offs, text, count, before}]
     // ttsu's defaults: 20px, line height 1.65, auto bookmark after 3 s.
-    settings: { vertical: true, fontSize: 20, lineHeight: 1.65, theme: 'dark', sans: false, autoBookmark: true, autoBookmarkTime: 3 },
+    // theme: 'system' follows the phone (config.systemDark), 'dark' and 'light' are fixed. hintShown: the first-open tips were shown.
+    settings: { vertical: true, fontSize: 20, lineHeight: 1.65, theme: 'system', sans: false, autoBookmark: true, autoBookmarkTime: 3, hintShown: false },
+    systemDark: true, // the phone's dark mode, given by the app in Reader.init
     anchor: null, // {chapter, offset} the layout is held on while images load, until the reader moves
     lastTap: null, // { block, index }
     bookmark: null, // { chapter, offset }
@@ -408,6 +411,13 @@
     if (cur) { const at = placeOf(cur); bridge.pending(at.chapter, at.offset, at.fraction); } else bridge.pending(-1, 0, 0);
   }
 
+  /** The bookmark button shows a filled bookmark while this page is the bookmark. */
+  function setBookmarked(on) {
+    const b = $('bookmark-btn');
+    b.classList.toggle('set', on);
+    b.setAttribute('aria-pressed', String(on));
+  }
+
   /** Saves the current page as the bookmark, where the book reopens. */
   function bookmark(manual) {
     clearTimeout(autoTimer);
@@ -417,7 +427,7 @@
     const at = placeOf(cur);
     state.bookmark = { chapter: at.chapter, offset: at.offset };
     bridge.progress(at.chapter, at.offset, at.fraction); // the app drops its pending place when it saves
-    $('bookmark-btn').classList.add('set');
+    setBookmarked(true);
     if (manual) flash('Bookmarked');
   }
 
@@ -426,7 +436,7 @@
   function userMoved() {
     state.anchor = null;
     const cur = updateProgress();
-    $('bookmark-btn').classList.remove('set');
+    setBookmarked(false);
     clearTimeout(autoTimer);
     autoTimer = 0;
     if (state.settings.autoBookmark) {
@@ -496,8 +506,6 @@
     }
     return null;
   }
-
-  const sheetOpen = () => SHEETS.some((id) => !$(id).classList.contains('hidden'));
 
   function onTap(e) {
     e.preventDefault();
@@ -765,6 +773,85 @@
     $('next-ch').disabled = state.chapter >= state.spine.length - 1;
   }
 
+  // ── bottom sheets ─────────────────────────────────────────────────────────
+  // A sheet is `hidden` (display: none), `open` (shown) or `closing` (sliding out for 200 ms, then hidden again).
+
+  const sheetOpen = () => SHEETS.some((id) => { const c = $(id).classList; return !c.contains('hidden') && !c.contains('closing'); });
+  const reduceMotion = () => !!window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const sheetOpener = {};
+
+  /** Slides the sheet up and focuses [focus] (default: its first control); closing returns focus to [opener]. */
+  function openSheet(id, opener, focus) {
+    const el = $(id);
+    clearTimeout(el._timer);
+    el.classList.remove('closing', 'hidden');
+    el.querySelector('.panel').style.transform = '';
+    void el.offsetWidth; // the slide starts from the closed position
+    el.classList.add('open');
+    sheetOpener[id] = opener;
+    (focus || el.querySelector('button')).focus({ preventScroll: true });
+  }
+
+  function closeSheet(id, restoreFocus = true) {
+    const el = $(id);
+    if (el.classList.contains('hidden') || el.classList.contains('closing')) return false;
+    const panel = el.querySelector('.panel');
+    panel.style.transition = '';
+    panel.style.transform = '';
+    el.classList.remove('open');
+    el.classList.add('closing');
+    const done = () => { el.classList.remove('closing'); el.classList.add('hidden'); };
+    if (reduceMotion()) done(); else el._timer = setTimeout(done, 210);
+    const opener = sheetOpener[id];
+    if (restoreFocus && opener && !opener.closest('.hidden')) opener.focus({ preventScroll: true });
+    return true;
+  }
+
+  function closeSheets() {
+    let any = false;
+    for (const id of SHEETS) any = closeSheet(id) || any;
+    return any;
+  }
+
+  for (const id of SHEETS) {
+    const el = $(id);
+    el.addEventListener('click', (e) => { if (e.target === el) closeSheet(id); });
+    // A downward drag on the handle and heading closes the sheet, like the platform's bottom sheet.
+    const panel = el.querySelector('.panel'), head = el.querySelector('.sheet-head');
+    let drag = null;
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button > 0) return;
+      drag = { y: e.clientY, t: performance.now(), dy: 0 };
+      head.setPointerCapture(e.pointerId);
+      panel.style.transition = 'none';
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      drag.dy = Math.max(0, e.clientY - drag.y);
+      panel.style.transform = 'translateY(' + drag.dy + 'px)';
+    });
+    const release = () => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      panel.style.transition = '';
+      const quick = d.dy / Math.max(1, performance.now() - d.t) > 0.5; // px per ms
+      if (d.dy > 80 || (d.dy > 24 && quick)) closeSheet(id); else panel.style.transform = '';
+    };
+    head.addEventListener('pointerup', release);
+    head.addEventListener('pointercancel', release);
+    // Focus stays in an open sheet.
+    el.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const items = Array.from(el.querySelectorAll('button:not(:disabled)')).filter((b) => !b.closest('.hidden'));
+      if (!items.length) return;
+      const at = items.indexOf(document.activeElement);
+      const next = e.shiftKey ? (at <= 0 ? items.length - 1 : at - 1) : (at + 1) % items.length;
+      e.preventDefault();
+      items[next].focus();
+    });
+  }
+
   function showToc() {
     const list = $('toc-list');
     list.replaceChildren();
@@ -775,37 +862,45 @@
     for (const t of entries) {
       const b = document.createElement('button');
       b.textContent = t.title;
-      b.style.paddingInlineStart = 12 + 16 * (t.depth || 0) + 'px';
+      b.style.paddingInlineStart = 16 + 16 * (t.depth || 0) + 'px';
       if (t.spineIndex <= state.chapter) current = b;
       b.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        $('toc').classList.add('hidden');
+        closeSheet('toc', false);
         toggleBars(false);
         if (goToChapter(t.spineIndex, { fragment: t.fragment })) userMoved();
       });
       list.appendChild(b);
     }
-    if (current) current.classList.add('current');
-    $('toc').classList.remove('hidden');
-    (current || list.firstChild)?.focus();
-    current?.scrollIntoView({ block: 'center' });
+    if (current) { current.classList.add('current'); current.setAttribute('aria-current', 'true'); }
+    openSheet('toc', $('toc-btn'), current || list.firstChild);
+    // Centre the current chapter; measured after the sheet is laid out, without scrolling anything else.
+    if (current) list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
   }
-  for (const id of SHEETS) $(id).addEventListener('click', (e) => { if (e.target.id === id) $(id).classList.add('hidden'); });
+
+  /** Whether the stored theme is one we know; anything else follows the phone. */
+  const themeSetting = () => (state.settings.theme === 'dark' || state.settings.theme === 'light' ? state.settings.theme : 'system');
+  /** The theme the page is drawn in: the setting, or the phone's mode for 'system'. */
+  const resolvedTheme = () => (themeSetting() === 'system' ? (state.systemDark ? 'dark' : 'light') : themeSetting());
 
   function renderSettings() {
     const s = state.settings;
-    $('size-val').textContent = s.fontSize + 'px';
+    $('size-val').textContent = s.fontSize + ' px';
     $('line-val').textContent = s.lineHeight.toFixed(2);
-    $('time-val').textContent = s.autoBookmarkTime + 's';
+    $('time-val').textContent = s.autoBookmarkTime + ' s';
     $('auto-time-row').classList.toggle('hidden', !s.autoBookmark);
-    const on = new Set([s.vertical ? 'vertical' : 'horizontal', s.sans ? 'sans' : 'serif', s.theme, s.autoBookmark ? 'auto-on' : 'auto-off']);
-    document.querySelectorAll('#settings [data-on]').forEach((b) => b.classList.toggle('on', on.has(b.dataset.on)));
+    $('auto-switch').setAttribute('aria-checked', String(!!s.autoBookmark));
+    const on = new Set([s.vertical ? 'vertical' : 'horizontal', s.sans ? 'sans' : 'serif', themeSetting()]);
+    document.querySelectorAll('#settings [data-on]').forEach((b) => {
+      const sel = on.has(b.dataset.on);
+      b.classList.toggle('on', sel);
+      b.setAttribute('aria-pressed', String(sel));
+    });
   }
 
   function showSettings() {
     renderSettings();
-    $('settings').classList.remove('hidden');
-    $('settings').querySelector('button').focus();
+    openSheet('settings', $('settings-btn'), $('settings').querySelector('[data-act]'));
   }
 
   const ACTIONS = {
@@ -817,10 +912,12 @@
     horizontal: (s) => { s.vertical = false; },
     serif: (s) => { s.sans = false; },
     sans: (s) => { s.sans = true; },
+    system: (s) => { s.theme = 'system'; },
     dark: (s) => { s.theme = 'dark'; },
     light: (s) => { s.theme = 'light'; },
     'auto-on': (s) => { s.autoBookmark = true; },
     'auto-off': (s) => { s.autoBookmark = false; clearTimeout(autoTimer); autoTimer = 0; reportPending(null); },
+    'auto-toggle': (s) => { ACTIONS[s.autoBookmark ? 'auto-off' : 'auto-on'](s); },
     'time-': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime - 1, 1, 30); },
     'time+': (s) => { s.autoBookmarkTime = clamp(s.autoBookmarkTime + 1, 1, 30); },
   };
@@ -828,7 +925,7 @@
   /** Re-lays the page out, keeping the reader on the same character. */
   function applySettings(save, keep = state.chapters.length ? firstVisibleOffset() : null) {
     const s = state.settings;
-    document.body.className = [s.vertical ? 'vertical' : 'horizontal', s.theme, s.sans ? 'sans' : ''].join(' ').trim();
+    document.body.className = [s.vertical ? 'vertical' : 'horizontal', resolvedTheme(), s.sans ? 'sans' : ''].join(' ').trim();
     document.documentElement.style.setProperty('--font-size', s.fontSize + 'px');
     document.documentElement.style.setProperty('--line', String(s.lineHeight));
     updateBars();
@@ -878,7 +975,7 @@
     if (e.key === 'Escape' && picking()) { endPick(); return; }
     if (barsShown() || sheetOpen()) {
       if (e.key === 'Escape') {
-        if (sheetOpen()) SHEETS.forEach((id) => $(id).classList.add('hidden'));
+        if (sheetOpen()) closeSheets();
         else toggleBars(false);
       }
       return;
@@ -895,7 +992,7 @@
   window.Reader = {
     /**
      * config: {base, spine:[path], styles:[path], toc:[{title,spineIndex,fragment,depth}], title,
-     *          chapter, offset (the bookmark), settings}
+     *          chapter, offset (the bookmark), settings, systemDark (the phone is in dark mode: what theme 'system' means)}
      */
     async init(config) {
       const token = ++initToken;
@@ -904,6 +1001,7 @@
         chapters: [], total: 0, anchor: null,
       });
       Object.assign(state.settings, config.settings || {});
+      state.systemDark = config.systemDark !== false;
       content.replaceChildren();
       $('counter').textContent = '';
       applySettings(false);
@@ -923,14 +1021,19 @@
       state.anchor = { chapter, offset };
       updateBars();
       updateProgress();
-      $('bookmark-btn').classList.add('set');
+      setBookmarked(true);
+      if (!state.settings.hintShown) {
+        state.settings.hintShown = true;
+        bridge.saveSettings(JSON.stringify(state.settings));
+        flash(HINT, 6000);
+      }
     },
     next, prev, highlight, clearHighlight, flushAutoBookmark,
     bookmark: () => bookmark(true),
     /** Back / B: ends pick mode, then closes a sheet, then the bars; returns false when nothing was open. */
     back() {
       if (picking()) { endPick(); return true; }
-      if (sheetOpen()) { SHEETS.forEach((id) => $(id).classList.add('hidden')); return true; }
+      if (sheetOpen()) { closeSheets(); return true; }
       if (barsShown()) { toggleBars(false); return true; }
       return false;
     },

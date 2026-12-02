@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const [assets, bookDir, shots] = process.argv.slice(2);
-const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.xhtml': 'application/xhtml+xml' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.xhtml': 'application/xhtml+xml', '.ttf': 'font/ttf' };
 const results = [];
 const check = (name, ok, detail = '') => { results.push([ok ? 'PASS' : 'FAIL', name, detail]); };
 
@@ -12,7 +12,9 @@ async function open(browser, size) {
   page.on('pageerror', (e) => results.push(['FAIL', 'page error', e.message]));
   page.on('console', (m) => { if (m.type() === 'error') results.push(['FAIL', 'console error', m.text()]); });
   await page.route('https://appassets.shiori/**', (r) => {
-    const p = path.join(assets, decodeURIComponent(new URL(r.request().url()).pathname));
+    const rel = decodeURIComponent(new URL(r.request().url()).pathname);
+    // The app serves its font at /res/font (from res/font, next to the assets directory); the page asks for it by @font-face.
+    const p = rel.startsWith('/res/font/') ? path.join(assets, '..', rel) : path.join(assets, rel);
     if (!fs.existsSync(p)) { results.push(['FAIL', 'unexpected asset request', p]); return r.fulfill({ status: 404, body: 'missing' }); }
     r.fulfill({ path: p, contentType: types[path.extname(p)] || 'application/octet-stream' });
   });
@@ -86,6 +88,235 @@ const counter = async (page) => {
   const m = /^(\d+) \/ (\d+) \((\d+\.\d\d)%\)$/.exec(t);
   return { text: t, ok: !!m, explored: m ? +m[1] : -1, total: m ? +m[2] : -1, pct: m ? +m[3] : -1 };
 };
+
+/** The reader's chrome: theme System, the bottom sheets, the auto bookmark switch, the one-time hint, the mirrored bottom bar, the pick bar. */
+async function chromeTests(browser, label, size) {
+  const hid = (page, id) => page.evaluate((i) => document.getElementById(i).classList.contains('hidden'), id);
+  const bodyClass = (page) => page.evaluate(() => document.body.className);
+  const waitHidden = (page, id) => page.waitForFunction((i) => document.getElementById(i).classList.contains('hidden'), id, { timeout: 2000 }).then(() => true, () => false);
+  const longPress = async (page, pt) => { await page.mouse.move(pt.x, pt.y); await page.mouse.down(); await page.waitForTimeout(500); await page.mouse.up(); };
+  const t = `${label} chrome`;
+
+  // Theme System resolves from the phone's mode, both ways; fixed themes ignore it.
+  for (const [systemDark, theme, want] of [[true, 'system', 'dark'], [false, 'system', 'light'], [true, 'light', 'light'], [false, 'dark', 'dark']]) {
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), config({ systemDark, settings: { vertical: true, fontSize: 24, theme, hintShown: true } }));
+    await settle(p);
+    const cls = await bodyClass(p);
+    const bg = await p.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    check(`${t}: theme ${theme} with systemDark=${systemDark} is ${want}`, cls.split(' ').includes(want) && !cls.split(' ').includes(want === 'dark' ? 'light' : 'dark') &&
+      bg === (want === 'dark' ? 'rgb(21, 23, 28)' : 'rgb(248, 249, 252)'), `${cls} ${bg}`);
+    await p.close();
+  }
+  {
+    // The default for new installs is System, and the setting is saved as such.
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), { ...config({ systemDark: false }), settings: { vertical: true } });
+    await settle(p);
+    check(`${t}: new installs default to theme System`, (await p.evaluate(() => window.Reader._state.settings.theme)) === 'system' && (await bodyClass(p)).includes('light'));
+    await p.evaluate(() => { window.Reader.toggleBars(); document.getElementById('settings-btn').click(); });
+    await p.waitForTimeout(400);
+    const pressed = await p.evaluate(() => Array.from(document.querySelectorAll('#settings [data-on=system],#settings [data-on=dark],#settings [data-on=light]')).map((b) => b.getAttribute('aria-pressed')).join());
+    check(`${t}: the Theme segmented button marks System`, pressed === 'true,false,false', pressed);
+    await p.click('[data-act=dark]');
+    check(`${t}: choosing Dark applies it whatever the phone says and saves it`, (await bodyClass(p)).includes('dark') && JSON.parse((await lastCall(p, 'settings'))[1]).theme === 'dark');
+    await p.click('[data-act=system]');
+    check(`${t}: choosing System again follows the phone`, (await bodyClass(p)).includes('light') && JSON.parse((await lastCall(p, 'settings'))[1]).theme === 'system');
+    await p.close();
+  }
+
+  // Bottom sheets: settings and contents open, close by scrim, Escape, back and a drag, and focus goes in and back out.
+  for (const theme of ['dark', 'light']) {
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme, hintShown: true } }));
+    await settle(p);
+    await p.evaluate(() => window.Reader.toggleBars());
+    await p.waitForTimeout(100);
+    await p.screenshot({ path: `${shots}/chrome-${label}-${theme}-bars.png` });
+
+    if (theme === 'dark') {
+      const bars = await p.evaluate(() => {
+        const r = (id) => document.getElementById(id).getBoundingClientRect();
+        const cs = (id) => getComputedStyle(document.getElementById(id));
+        const btns = ['back', 'toc-btn', 'bookmark-btn', 'settings-btn', 'prev-ch', 'next-ch'].map((id) => [r(id).width, r(id).height]);
+        return { top: r('topbar').height, bottom: r('bottombar').height, btns, bg: cs('topbar').backgroundColor, rootSc: getComputedStyle(document.body).getPropertyValue('--surface-container').trim(),
+          labels: ['back', 'toc-btn', 'bookmark-btn', 'settings-btn', 'prev-ch', 'next-ch'].map((id) => document.getElementById(id).getAttribute('aria-label')),
+          title: cs('book-title').fontSize + '/' + cs('book-title').lineHeight + '/' + cs('book-title').fontWeight, chap: cs('chapter-title').fontSize + '/' + cs('chapter-title').lineHeight,
+          prog: cs('progress').fontSize, border: cs('topbar').borderTopWidth + cs('topbar').borderBottomWidth, svgs: document.querySelectorAll('#topbar svg').length };
+      });
+      check(`${t}: bars are 64px, icon buttons are 48px targets with labels`, bars.top === 64 && bars.bottom === 64 && bars.btns.every(([w, h]) => w === 48 && h === 48) && bars.labels.every(Boolean), JSON.stringify(bars));
+      check(`${t}: bars use the surface-container role and the title type`, bars.bg === 'rgb(31, 35, 43)' && bars.title === '16px/24px/500' && bars.chap === '12px/16px' && bars.prog === '14px' && bars.border === '0px0px', JSON.stringify(bars));
+    }
+
+    // Settings sheet.
+    await p.click('#settings-btn');
+    await p.waitForTimeout(450);
+    const geo = await p.evaluate(() => {
+      const pn = document.querySelector('#settings .panel').getBoundingClientRect();
+      const cs = getComputedStyle(document.querySelector('#settings .panel'));
+      const sc = getComputedStyle(document.getElementById('settings'), '::before');
+      return { bottom: Math.round(pn.bottom - innerHeight), w: Math.round(pn.width), vw: innerWidth, left: Math.round(pn.left), r: cs.borderTopLeftRadius, bg: cs.backgroundColor,
+        scrim: sc.backgroundColor, op: sc.opacity, h: pn.height, ih: innerHeight, focus: document.activeElement && document.activeElement.dataset.act,
+        modal: document.getElementById('settings').getAttribute('aria-modal') };
+    });
+    check(`${t} (${theme}): settings is a bottom sheet, anchored at the bottom, capped at 640px, 28px corners, scrim`, geo.bottom === 0 && geo.w === Math.min(640, geo.vw) && geo.r === '28px' &&
+      geo.h <= geo.ih * 0.8 + 1 && /(rgba\(0, 0, 0, 0\.32\)|srgb 0 0 0 \/ 0\.32)/.test(geo.scrim) && geo.op === '1' && geo.modal === 'true', JSON.stringify(geo));
+    check(`${t} (${theme}): opening the sheet focuses its first control`, geo.focus === 'size-', JSON.stringify(geo.focus));
+    await p.screenshot({ path: `${shots}/chrome-${label}-${theme}-settings.png` });
+
+    if (theme === 'dark') {
+      const ui = await p.evaluate(() => {
+        const q = (s) => document.querySelector(s), cs = (e) => getComputedStyle(e), r = (e) => e.getBoundingClientRect();
+        const sw = q('#auto-switch');
+        const rows = Array.from(document.querySelectorAll('#settings .row')).map((e) => r(e).height);
+        return {
+          swW: r(sw).width, swH: r(sw).height, swHit: Math.round(r(sw).height + 16), rows, segH: r(q('#settings .seg')).height,
+          segs: Array.from(document.querySelectorAll('#settings .seg')).map((g) => Array.from(g.children).map((b) => b.textContent.trim()).join('|')),
+          stepper: Array.from(document.querySelectorAll('#settings .ctl .icon-btn')).map((b) => b.getAttribute('aria-label') + ':' + r(b).width + 'x' + r(b).height),
+          vals: [q('#size-val').textContent, q('#line-val').textContent, q('#time-val').textContent],
+          selBg: cs(q('#settings .seg .on')).backgroundColor, tips: q('.tips').textContent.replace(/\s+/g, ' ').trim(),
+          fonts: cs(q('#settings .panel')).fontFamily, handle: [r(q('#settings .handle')).width, r(q('#settings .handle')).height],
+          scroll: q('#settings .sheet-body').scrollHeight, client: q('#settings .sheet-body').clientHeight,
+        };
+      });
+      check(`${t}: settings rows are at least 56px, segmented buttons 40px, switch 52x32`, ui.rows.every((h) => h >= 56) && ui.segH === 40 && ui.swW === 52 && ui.swH === 32, JSON.stringify(ui));
+      check(`${t}: settings labels are English and the segments are Vertical|Horizontal, Mincho|Gothic, System|Dark|Light`,
+        ui.segs.join(' / ') === 'Vertical|Horizontal / Mincho|Gothic / System|Dark|Light', JSON.stringify(ui.segs));
+      check(`${t}: steppers have labelled 48px buttons and values with units`, ui.stepper.length === 6 && ui.stepper.every((x) => x.endsWith(':48x48')) && ui.vals.join() === '24 px,1.65,3 s', JSON.stringify([ui.stepper, ui.vals]));
+      check(`${t}: the selected segment uses secondary-container`, ui.selBg === 'rgb(46, 53, 66)', ui.selBg);
+      check(`${t}: the drag handle is 32x4`, ui.handle.join('x') === '32x4', ui.handle.join('x'));
+      check(`${t}: settings has a How to read section with the three tips`, /How to read/.test(ui.tips) && /Tap a word to look it up/.test(ui.tips) && /Long-press a sentence to pick sentences to translate/.test(ui.tips) && /Tap empty space on the page to show or hide the bars/.test(ui.tips), ui.tips);
+    }
+
+    // Auto bookmark switch.
+    const sw0 = await p.evaluate(() => document.getElementById('auto-switch').getAttribute('aria-checked'));
+    const rowVisible0 = !(await hid(p, 'auto-time-row'));
+    await p.click('#auto-switch');
+    const sw1 = await p.evaluate(() => ({ c: document.getElementById('auto-switch').getAttribute('aria-checked'), role: document.getElementById('auto-switch').getAttribute('role'), auto: window.Reader._state.settings.autoBookmark }));
+    const rowVisible1 = !(await hid(p, 'auto-time-row'));
+    check(`${t} (${theme}): the auto bookmark switch turns off (aria-checked, setting, saved, Bookmark after hidden)`, sw0 === 'true' && rowVisible0 && sw1.c === 'false' && sw1.role === 'switch' && sw1.auto === false && !rowVisible1 &&
+      JSON.parse((await lastCall(p, 'settings'))[1]).autoBookmark === false, JSON.stringify([sw0, sw1, rowVisible1]));
+    await p.keyboard.press('Space');
+    const sw2 = await p.evaluate(() => document.getElementById('auto-switch').getAttribute('aria-checked'));
+    check(`${t} (${theme}): the switch turns on again from the keyboard`, sw2 === 'true' && (await p.evaluate(() => window.Reader._state.settings.autoBookmark)) === true && !(await hid(p, 'auto-time-row')), sw2);
+
+    // Closing: scrim, Escape, app back, drag.
+    const closes = {};
+    const reopen = async () => { await p.click('#settings-btn'); await p.waitForTimeout(400); };
+    await p.mouse.click(size.width / 2, 20);
+    closes.scrim = await waitHidden(p, 'settings');
+    closes.scrimFocus = await p.evaluate(() => document.activeElement.id);
+    await reopen();
+    await p.keyboard.press('Escape');
+    closes.escape = await waitHidden(p, 'settings');
+    await reopen();
+    await p.evaluate(() => window.Reader.back());
+    closes.back = await waitHidden(p, 'settings');
+    await reopen();
+    const hd = await p.evaluate(() => { const r = document.querySelector('#settings .handle').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 2 }; });
+    await p.mouse.move(hd.x, hd.y); await p.mouse.down(); await p.mouse.move(hd.x, hd.y + 40, { steps: 4 });
+    const mid = await p.evaluate(() => document.querySelector('#settings .panel').style.transform);
+    await p.mouse.move(hd.x, hd.y + 200, { steps: 6 }); await p.mouse.up();
+    closes.drag = await waitHidden(p, 'settings');
+    await reopen();
+    await p.mouse.move(hd.x, hd.y); await p.mouse.down(); await p.mouse.move(hd.x, hd.y + 20, { steps: 3 }); await p.waitForTimeout(300); await p.mouse.up();
+    await p.waitForTimeout(400);
+    closes.smallDragStays = !(await hid(p, 'settings')) && (await p.evaluate(() => document.querySelector('#settings .panel').style.transform)) === '';
+    await p.evaluate(() => window.Reader.back());
+    await waitHidden(p, 'settings');
+    check(`${t} (${theme}): the settings sheet closes on scrim tap, Escape, back and a drag (a short drag keeps it open)`,
+      closes.scrim && closes.escape && closes.back && closes.drag && closes.smallDragStays && /translateY\(4\dpx\)/.test(mid), JSON.stringify({ ...closes, mid }));
+    check(`${t} (${theme}): closing the sheet returns focus to the button that opened it`, closes.scrimFocus === 'settings-btn', closes.scrimFocus);
+
+    // Contents sheet.
+    await p.evaluate(() => window.Reader.goTo(1, 0));
+    await settle(p);
+    await p.click('#toc-btn');
+    await p.waitForTimeout(450);
+    const toc = await p.evaluate(() => {
+      const list = document.getElementById('toc-list'), cur = list.querySelector('.current'), items = Array.from(list.children);
+      const cs = getComputedStyle(cur), pn = document.querySelector('#toc .panel').getBoundingClientRect();
+      return { n: items.length, minH: Math.min(...items.map((b) => b.getBoundingClientRect().height)), cur: cur.textContent, bg: cs.backgroundColor, w: cs.fontWeight, fs: cs.fontSize,
+        focus: document.activeElement === cur, h: pn.height, ih: innerHeight, title: document.getElementById('toc-title').textContent, bottom: Math.round(pn.bottom - innerHeight) };
+    });
+    check(`${t} (${theme}): contents is a sheet with 56px rows, the current chapter highlighted and focused`, toc.n === 3 && toc.minH >= 56 && toc.cur === '第二章' && toc.bg === (theme === 'dark' ? 'rgb(46, 53, 66)' : 'rgb(218, 226, 245)') &&
+      toc.w === '500' && toc.fs === '16px' && toc.focus && toc.title === 'Contents' && toc.bottom === 0 && toc.h <= toc.ih * 0.85 + 1, JSON.stringify(toc));
+    await p.screenshot({ path: `${shots}/chrome-${label}-${theme}-toc.png` });
+    await p.evaluate(() => window.Reader.back());
+    await waitHidden(p, 'toc');
+    check(`${t} (${theme}): contents closes on back and focus returns to its button`, (await p.evaluate(() => document.activeElement.id)) === 'toc-btn');
+    await p.close();
+  }
+
+  // The bottom bar mirrors in vertical mode and the buttons keep working.
+  {
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme: 'dark', hintShown: true } }));
+    await settle(p);
+    await p.evaluate(() => window.Reader.toggleBars());
+    const pos = () => p.evaluate(() => {
+      const x = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return (r.left + r.right) / 2; };
+      return { prev: x('prev-ch'), next: x('next-ch'), prog: x('progress'), flip: getComputedStyle(document.querySelector('#prev-ch svg')).transform };
+    });
+    const v = await pos();
+    check(`${t}: vertical mode puts next chapter on the left and mirrors the icons`, v.next < v.prog && v.prog < v.prev && v.flip === 'matrix(-1, 0, 0, 1, 0, 0)', JSON.stringify(v));
+    await p.screenshot({ path: `${shots}/chrome-${label}-vertical-bottombar.png`, clip: { x: 0, y: size.height - 80, width: size.width, height: 80 } });
+    await p.evaluate(() => { document.getElementById('settings-btn').click(); });
+    await p.waitForTimeout(400);
+    await p.click('[data-act=horizontal]');
+    await p.evaluate(() => window.Reader.back());
+    await p.waitForTimeout(300);
+    const h = await pos();
+    check(`${t}: horizontal mode puts previous chapter on the left, icons unmirrored`, h.prev < h.prog && h.prog < h.next && h.flip === 'none', JSON.stringify(h));
+    await p.close();
+  }
+
+  // The hint: shown the first time, saved, and not again (same page, new page with the saved flag).
+  {
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme: 'dark' } }));
+    await settle(p);
+    const m = await p.evaluate(() => { const e = document.getElementById('message'), cs = getComputedStyle(e), r = e.getBoundingClientRect(); return { shown: !e.classList.contains('hidden'), text: e.textContent, role: e.getAttribute('role'),
+      bg: cs.backgroundColor, color: cs.color, fs: cs.fontSize, radius: cs.borderRadius, minH: r.height, centre: Math.round((r.left + r.right) / 2), vw: innerWidth, w: r.width, bottom: Math.round(innerHeight - r.bottom) }; });
+    check(`${t}: the first open shows the tips as a snackbar, and saves hintShown`, m.shown && m.text === 'Tap a word to look it up. Long-press a sentence to pick sentences to translate.' &&
+      JSON.parse((await lastCall(p, 'settings'))[1]).hintShown === true, JSON.stringify(m));
+    check(`${t}: the snackbar is inverse-surface, 14px, 4px radius, 48px+, centred, max 560px, role=status`, m.role === 'status' && m.bg === 'rgb(233, 236, 242)' && m.fs === '14px' && m.radius === '4px' &&
+      m.minH >= 48 && Math.abs(m.centre - m.vw / 2) <= 1 && m.w <= 560 && m.bottom >= 64, JSON.stringify(m));
+    await p.screenshot({ path: `${shots}/chrome-${label}-hint.png` });
+    const settingsCalls = await p.evaluate(() => window.calls.filter((c) => c[0] === 'settings').length);
+    await p.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme: 'dark' } }));
+    await settle(p);
+    check(`${t}: the hint does not come back when the book is opened again`, (await hid(p, 'message')) && (await p.evaluate(() => window.calls.filter((c) => c[0] === 'settings').length)) === settingsCalls);
+    await p.waitForTimeout(6000);
+    check(`${t}: a shown hint goes away by itself`, await hid(p, 'message'));
+    await p.close();
+    const q = await open(browser, size);
+    await q.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme: 'dark', hintShown: true } }));
+    await settle(q);
+    check(`${t}: no hint when the saved settings say it was shown`, await hid(q, 'message'));
+    await q.close();
+  }
+
+  // The pick bar, in both themes.
+  for (const theme of ['dark', 'light']) {
+    const p = await open(browser, size);
+    await p.evaluate((c) => window.Reader.init(c), config({ settings: { vertical: true, fontSize: 24, theme, hintShown: true } }));
+    await settle(p);
+    await longPress(p, await charCenter(p, '猫'));
+    await p.waitForTimeout(100);
+    const pb = await p.evaluate(() => {
+      const bar = document.getElementById('pickbar'), cs = getComputedStyle(bar), r = bar.getBoundingClientRect();
+      const kids = Array.from(bar.children).map((e) => e.id + ':' + Math.round(e.getBoundingClientRect().width));
+      return { radius: cs.borderTopLeftRadius, bg: cs.backgroundColor, shadow: cs.boxShadow, labels: ['pick-translate', 'pick-copy'].map((i) => document.getElementById(i).textContent.trim()),
+        icons: ['pick-translate', 'pick-copy', 'pick-close'].map((i) => document.querySelectorAll('#' + i + ' svg').length), close: document.getElementById('pick-close').getAttribute('aria-label'),
+        right: r.right <= innerWidth && r.left >= 0, h: r.height, kids, count: document.getElementById('pick-count').textContent };
+    });
+    check(`${t} (${theme}): pick bar is a pill toolbar with Translate and Copy text buttons and a Close icon`, pb.radius === '9999px' && pb.bg === (theme === 'dark' ? 'rgb(34, 38, 47)' : 'rgb(230, 232, 238)') &&
+      /rgba\(0, 0, 0, 0\.3\)/.test(pb.shadow) && pb.labels.join() === 'Translate,Copy' && pb.icons.join() === '1,1,1' && pb.close === 'Stop picking' && pb.right && pb.count === '1 sentence', JSON.stringify(pb));
+    await p.screenshot({ path: `${shots}/chrome-${label}-${theme}-pickbar.png` });
+    await p.close();
+  }
+}
 
 (async () => {
   const browser = await chromium.launch();
@@ -516,7 +747,7 @@ const counter = async (page) => {
     await page.evaluate(() => window.Reader.next());
     await page.waitForTimeout(250);
     const pendBeforeOff = await page.evaluate(() => window.pend);
-    await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('settings-btn').click(); document.querySelector('[data-act=auto-off]').click(); window.Reader.back(); window.Reader.toggleBars(); });
+    await page.evaluate(() => { window.Reader.toggleBars(); document.getElementById('settings-btn').click(); document.querySelector('[data-act=auto-toggle]').click(); window.Reader.back(); window.Reader.toggleBars(); });
     const m0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'progress').length);
     const pc0 = await page.evaluate(() => window.calls.filter((c) => c[0] === 'pending').length);
     await page.evaluate(() => window.Reader.next());
@@ -565,6 +796,7 @@ const counter = async (page) => {
     await fresh.screenshot({ path: `${shots}/${label}-restored.png` });
     await fresh.close();
     await page.close();
+    await chromeTests(browser, label, size);
   }
   await browser.close();
   for (const r of results) console.log(r.join('  '));

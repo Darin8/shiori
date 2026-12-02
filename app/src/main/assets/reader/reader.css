@@ -15,6 +15,8 @@
   --hl: rgba(141, 184, 255, 0.32);
   --serif-stack: "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP", serif;
   --sans-stack: "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP", sans-serif;
+  /* The app's own font for the bars, sheets and messages (the book keeps its serif/sans stacks). */
+  --chrome-stack: "IBM Plex Sans JP", var(--sans-stack);
   /* ttsu's variables: the book's font-family declarations are rewritten to these. */
   --font-family-serif: var(--serif-stack);
   --font-family-sans-serif: var(--sans-stack);
@@ -30,6 +32,10 @@ body.light {
   --inverse-surface: #2E3036; --inverse-on-surface: #EFF0F6; --scrim: #000000;
   --hl: rgba(47, 93, 168, 0.22);
 }
+/* The app's font, served by the app at /res/font (ReaderActivity); the Noto stack above is the fallback. */
+@font-face { font-family: "IBM Plex Sans JP"; font-weight: 400; font-display: swap; src: url("../res/font/ibm_plex_sans_jp_regular.ttf") format("truetype"); }
+@font-face { font-family: "IBM Plex Sans JP"; font-weight: 500; font-display: swap; src: url("../res/font/ibm_plex_sans_jp_medium.ttf") format("truetype"); }
+
 /* Gothic: both of ttsu's font groups become sans. */
 body.sans { --font-family-serif: var(--sans-stack); }
 
@@ -65,48 +71,126 @@ body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-
 #content .ttu-chapter-error::before { content: attr(data-note); font: 13px var(--sans-stack); color: var(--on-surface-variant); }
 
 /* ttsu's character counter: explored / total (percent), bottom right, over the text and under the bars and sheets. */
-#counter { position: fixed; z-index: 5; pointer-events: none; font: 12px var(--sans-stack); color: var(--on-surface-variant);
+#counter { position: fixed; z-index: 5; pointer-events: none; font: 12px var(--chrome-stack); color: var(--on-surface-variant);
   font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface);
   right: max(10px, env(safe-area-inset-right)); bottom: max(4px, env(safe-area-inset-bottom)); }
 
-/* Pick mode: a small bar above the character counter. */
+/* Pick mode: an M3 floating toolbar above the character counter. */
 #pickbar { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
-  max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--surface-container-high); border: 1px solid var(--outline-variant); border-radius: 12px;
-  padding: 4px 6px 4px 14px; font-family: var(--sans-stack); color: var(--on-surface);
+  max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--surface-container-high); border-radius: 9999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); padding: 4px 4px 4px 20px; font-family: var(--chrome-stack); color: var(--on-surface);
   bottom: calc(max(4px, env(safe-area-inset-bottom)) + 26px); }
-#pick-count { font-size: 13px; color: var(--on-surface-variant); min-width: 76px; white-space: nowrap; }
-#pickbar button { height: 36px; border-color: var(--outline); }
-#pick-close { min-width: 36px; padding: 0 8px; border-color: transparent; }
+#pick-count { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); min-width: 76px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* Chrome around the page */
-.bar { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 4px;
-  background: var(--surface-container-low); border-color: var(--outline-variant); border-style: solid; border-width: 0;
-  font-family: var(--sans-stack); color: var(--on-surface); padding: 6px 10px; z-index: 10; }
-#topbar { top: 0; border-bottom-width: 1px; padding-top: max(6px, env(safe-area-inset-top)); }
-#bottombar { bottom: 0; border-top-width: 1px; justify-content: space-between; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
-button { background: transparent; color: var(--on-surface); border: 1px solid transparent; border-radius: 9999px;
-  min-width: 44px; height: 40px; font: 15px var(--sans-stack); padding: 0 10px; flex: none; }
-button:focus-visible { outline: none; border: 2px solid var(--primary); }
-button:active { background: var(--surface-container-high); }
-button:disabled { opacity: 0.35; }
-#back { font-size: 26px; line-height: 1; }
+/* Controls. One reset, then icon buttons, text buttons, segmented buttons and the switch. */
+button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; border-radius: 0; cursor: pointer;
+  -webkit-appearance: none; appearance: none; flex: none; }
+button:focus { outline: none; }
+button:focus-visible, .switch:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+button:disabled { opacity: 0.38; cursor: default; }
+svg.ic { width: 24px; height: 24px; flex: none; fill: currentColor; }
+svg.ic.sm { width: 18px; height: 18px; }
+
+/* Icon button: a 48px target with a 40px circular state layer (hover 8%, pressed 12%). */
+.icon-btn { position: relative; isolation: isolate; width: 48px; height: 48px; border-radius: 50%; display: inline-flex;
+  align-items: center; justify-content: center; color: var(--on-surface-variant); }
+.icon-btn::before { content: ""; position: absolute; inset: 4px; z-index: -1; border-radius: 50%; background: var(--on-surface); opacity: 0; transition: opacity 100ms; }
+@media (hover: hover) { .icon-btn:hover:not(:disabled)::before { opacity: 0.08; } }
+.icon-btn:active:not(:disabled)::before { opacity: 0.12; }
+.icon-btn.outlined { color: var(--on-surface); }
+.icon-btn.outlined::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 1px solid var(--outline); pointer-events: none; }
+#back { color: var(--on-surface); }
+#bookmark-btn .on { display: none; }
 #bookmark-btn.set { color: var(--primary); }
-#titles { flex: 1; min-width: 0; padding: 0 6px; }
-#book-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#chapter-title { font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#progress { font: 13px var(--sans-stack); color: var(--on-surface-variant); }
+#bookmark-btn.set .on { display: block; }
+#bookmark-btn.set .off { display: none; }
+
+/* Text button (the pick bar): 40px, leading icon. */
+.text-btn { position: relative; isolation: isolate; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 12px;
+  border-radius: 20px; color: var(--primary); font: 500 14px/20px var(--chrome-stack); white-space: nowrap; }
+.text-btn::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--primary); opacity: 0; transition: opacity 100ms; }
+@media (hover: hover) { .text-btn:hover::before { opacity: 0.08; } }
+.text-btn:active::before { opacity: 0.12; }
+
+/* Segmented button: 40px, one shared outline, the selected segment tinted and checked. */
+.seg { display: inline-flex; flex: none; height: 40px; box-sizing: border-box; border: 1px solid var(--outline); border-radius: 20px; }
+.seg button { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-width: 48px; padding: 0 12px; font: 500 14px/20px var(--chrome-stack); color: var(--on-surface); white-space: nowrap; }
+.seg button + button { border-inline-start: 1px solid var(--outline); }
+.seg button:first-child { border-radius: 19px 0 0 19px; }
+.seg button:last-child { border-radius: 0 19px 19px 0; }
+.seg button:only-child { border-radius: 19px; }
+.seg button::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--on-surface); opacity: 0; transition: opacity 100ms; }
+.seg button::after { content: ""; position: absolute; inset: -4px 0; } /* a 48px target for a 40px control */
+@media (hover: hover) { .seg button:hover::before { opacity: 0.08; } }
+.seg button:active::before { opacity: 0.12; }
+.seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); }
+.seg .check { display: none; width: 18px; height: 18px; }
+.seg button.on .check { display: block; }
+
+/* Switch: a 52x32 track, a 16px thumb off and 24px on. */
+.switch { position: relative; flex: none; width: 52px; height: 32px; box-sizing: border-box; border: 2px solid var(--outline); border-radius: 16px;
+  background: var(--surface-container-highest); transition: background-color 150ms, border-color 150ms; }
+.switch::after { content: ""; position: absolute; inset: -8px 0; } /* a 48px target */
+.switch .thumb { position: absolute; top: 6px; left: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--outline);
+  transition: left 150ms, top 150ms, width 150ms, height 150ms, background-color 150ms; }
+.switch[aria-checked="true"] { background: var(--primary); border-color: var(--primary); }
+.switch[aria-checked="true"] .thumb { top: 2px; left: 22px; width: 24px; height: 24px; background: var(--on-primary); }
+
+/* Top and bottom bars: M3 small top app bar surface, 64px below/above the insets. */
+.bar { position: fixed; left: 0; right: 0; display: flex; align-items: center; box-sizing: border-box; background: var(--surface-container);
+  font-family: var(--chrome-stack); color: var(--on-surface); padding: 0 4px; z-index: 10; }
+#topbar { top: 0; height: calc(64px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px); }
+#bottombar { bottom: 0; height: calc(64px + env(safe-area-inset-bottom, 0px)); padding-bottom: env(safe-area-inset-bottom, 0px); justify-content: space-between; }
+#titles { flex: 1; min-width: 0; padding: 0 8px; }
+#book-title { font-size: 16px; line-height: 24px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chapter-title { font-size: 12px; line-height: 16px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#progress { flex: 1; text-align: center; font-size: 14px; line-height: 20px; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; }
+/* Vertical text turns pages right to left: the chapter buttons point the way the pages go. */
+body.vertical #bottombar { flex-direction: row-reverse; }
+body.vertical #bottombar .dir { transform: scaleX(-1); }
 .hidden { display: none !important; }
 
-.sheet { position: fixed; inset: 0; background: color-mix(in srgb, var(--scrim) 45%, transparent); z-index: 20; display: flex; justify-content: center; align-items: center; }
-.panel { background: var(--surface-container-high); border: 1px solid var(--outline-variant); border-radius: 28px; width: min(520px, 92vw);
-  max-height: 80vh; overflow: auto; padding: 8px; box-sizing: border-box; font-family: var(--sans-stack); color: var(--on-surface); }
-#toc-list button { display: block; width: 100%; text-align: start; padding: 10px 12px; height: auto; border-radius: 8px; }
-#toc-list button.current { background: var(--secondary-container); color: var(--on-secondary-container); }
-.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 8px; font-size: 15px; }
-.row + .row { border-top: 1px solid var(--outline-variant); }
-.ctl { display: flex; align-items: center; gap: 4px; }
-.ctl output { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
-.ctl button { border-color: var(--outline); }
-.seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: var(--secondary-container); font-weight: 500; }
-#message { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--inverse-surface); color: var(--inverse-on-surface);
-  border: 1px solid transparent; border-radius: 8px; padding: 8px 14px; font: 13px var(--sans-stack); z-index: 30; }
+/* Modal bottom sheet: the .sheet is the scrim; the .panel slides up from the bottom edge. */
+.sheet { position: fixed; inset: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-end; font-family: var(--chrome-stack); }
+.sheet::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--scrim) 32%, transparent); opacity: 0; transition: opacity 200ms linear; }
+.sheet.open::before { opacity: 1; transition-duration: 300ms; }
+.sheet.closing { pointer-events: none; }
+.panel { position: relative; width: 100%; max-width: 640px; max-height: 80vh; box-sizing: border-box; display: flex; flex-direction: column;
+  background: var(--surface-container-low); color: var(--on-surface); border-radius: 28px 28px 0 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
+  transform: translateY(100%); transition: transform 200ms cubic-bezier(0.3, 0, 0.8, 0.15); }
+.sheet.tall .panel { max-height: 85vh; }
+.sheet.open .panel { transform: none; transition-duration: 300ms; transition-timing-function: cubic-bezier(0.05, 0.7, 0.1, 1); }
+.sheet-head { flex: none; touch-action: none; cursor: grab; padding: 0 16px 8px; }
+.handle { display: block; width: 32px; height: 4px; margin: 0 auto; position: relative; top: 16px; border-radius: 2px;
+  background: color-mix(in srgb, var(--on-surface-variant) 40%, transparent); }
+.sheet-head h2 { margin: 0; padding-top: 36px; font-size: 16px; line-height: 24px; font-weight: 500; }
+.sheet-body { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .sheet::before, .panel, .switch, .switch .thumb { transition: none !important; }
+}
+
+/* Contents */
+#toc-list { padding: 0 12px 16px; }
+#toc-list button { display: block; width: 100%; box-sizing: border-box; min-height: 56px; padding: 16px 16px; border-radius: 28px; text-align: start;
+  font-size: 16px; line-height: 24px; color: var(--on-surface); overflow-wrap: anywhere; }
+@media (hover: hover) { #toc-list button:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); } }
+#toc-list button:active { background: color-mix(in srgb, var(--on-surface) 12%, transparent); }
+#toc-list button.current { background: var(--secondary-container); color: var(--on-secondary-container); font-weight: 500; }
+
+/* Reading settings */
+.row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; min-height: 56px; padding: 4px 16px;
+  box-sizing: border-box; font-size: 16px; line-height: 24px; }
+.ctl { display: flex; align-items: center; }
+.ctl output { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.tips { margin: 8px 16px 0; padding: 16px 0 0; border-top: 1px solid var(--outline-variant); font-size: 14px; line-height: 20px; color: var(--on-surface-variant); }
+.tips h3 { margin: 0 0 8px; font-size: 14px; line-height: 20px; font-weight: 500; }
+.tips ul { margin: 0; padding-inline-start: 20px; }
+.tips li + li { margin-top: 4px; }
+
+/* Snackbar: brief feedback, above the bars and the pick bar, never in the way of a tap. */
+#message { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 80px); z-index: 30;
+  box-sizing: border-box; width: max-content; max-width: min(560px, calc(100vw - 32px)); min-height: 48px; padding: 14px 16px; border-radius: 4px;
+  background: var(--inverse-surface); color: var(--inverse-on-surface); font: 400 14px/20px var(--chrome-stack); pointer-events: none; }
+body:has(#pickbar:not(.hidden)) #message { bottom: calc(env(safe-area-inset-bottom, 0px) + 152px); }
