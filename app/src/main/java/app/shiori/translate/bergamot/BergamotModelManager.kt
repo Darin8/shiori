@@ -3,6 +3,7 @@
 // patterns and base-memory defaults; reads Shiori's own catalog (BergamotCatalog) instead of PlayTranslate's langpacks.
 package app.shiori.translate.bergamot
 
+import app.shiori.translate.ModelPack
 import java.io.File
 
 /**
@@ -54,11 +55,11 @@ class BergamotModelManager(private val root: File, private val catalog: Bergamot
 
     fun directionDir(direction: String) = File(root, "$PREFIX$direction")
 
-    fun isDirectionInstalled(direction: String): Boolean {
-        val entry = catalog.directions[direction] ?: return false
-        val sentinel = File(directionDir(direction), SENTINEL)
-        return runCatching { sentinel.readText().trim().equals(entry.aggregateSha256, ignoreCase = true) }.getOrDefault(false)
-    }
+    /** The download for [direction], or null if the catalog has none. */
+    fun pack(direction: String): ModelPack? =
+        catalog.directions[direction]?.let { ModelPack(direction, directionDir(direction), it.files) }
+
+    fun isDirectionInstalled(direction: String): Boolean = pack(direction)?.isInstalled() ?: false
 
     /** Files and architecture for an installed direction, or null if it is not fully installed. */
     fun filesFor(direction: String): BergamotModelFiles? {
@@ -92,15 +93,12 @@ class BergamotModelManager(private val root: File, private val catalog: Bergamot
     }
 
     /** Removes a direction's files (and any half-finished download). The caller evicts the loaded model. */
-    fun deleteDirection(direction: String): Boolean {
-        val dir = directionDir(direction)
-        val tmp = File(root, "$PREFIX$direction.tmp")
-        return (!dir.exists() || dir.deleteRecursively()) && (!tmp.exists() || tmp.deleteRecursively())
-    }
+    fun deleteDirection(direction: String): Boolean =
+        pack(direction)?.delete() ?: ModelPack(direction, directionDir(direction), emptyList()).delete()
 
     companion object {
         const val PREFIX = "bergamot-"
-        const val SENTINEL = ".sentinel"
+        const val SENTINEL = ModelPack.SENTINEL
 
         /** Firefox Translations "base-memory": 6 encoder layers, 4 decoder layers, FFN depth 2, 8 heads. */
         const val BASE_MEMORY_ENCODER_LAYERS = 6

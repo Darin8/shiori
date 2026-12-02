@@ -53,7 +53,7 @@ Tap **Set up** next to **Translate lines**, pick the language to translate into 
 
 The popup then shows a translation of the whole text block you tapped in (the dialogue box or speech bubble, grouped the way PlayTranslate does it), or of the sentence you tapped in a book.
 
-The on-phone model needs an ARM device (most Android phones and handhelds). Under **Advanced** you can also add an OpenAI-compatible server, such as llama-server, LM Studio or Ollama on a PC, or a hosted API. It is optional and only used when the phone's model can't translate. On-device LLMs are planned.
+The on-phone model needs an ARM device (most Android phones and handhelds). Under **Advanced** you can also add an OpenAI-compatible server, such as llama-server, LM Studio or Ollama on a PC, or a hosted API. It is optional and only used when the phone's model can't translate. You can also download Hy-MT2 1.8B, a Tencent translation model that runs on the phone (about 1 GB, needs 5 GB of RAM). It sounds more natural but is slower, and is used instead of Firefox Translations once downloaded.
 
 ## Building
 

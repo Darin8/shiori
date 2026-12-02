@@ -1,6 +1,6 @@
 // Adapted from PlayTranslate (github.com/dominostars/playtranslate, commit 8129740, GPL-3.0):
 // OnDeviceLlmDownloader.runMultiFile and LanguagePackStore.safeSwap, without PlayTranslate's language-pack plumbing.
-package app.shiori.translate.bergamot
+package app.shiori.translate
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,21 +16,20 @@ import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
 /**
- * Downloads one direction's model files and installs them:
+ * Downloads a [ModelPack] and installs it:
  *
  * 1. Each file downloads to `<dir>.tmp/<name>.partial` (resumed with a Range request after an interruption).
- * 2. It is gunzipped while being hashed into `<name>.raw`; size and SHA-256 must match the catalog.
+ * 2. It is unpacked (gunzip, if the catalog says so) while being hashed into `<name>.raw`; size and SHA-256 must
+ *    match the catalog.
  * 3. The verified file is renamed to `<name>` inside the `.tmp` folder. A later retry re-hashes and keeps it.
  * 4. The `.sentinel` (aggregate hash) is written inside `.tmp`, then `.tmp` is renamed to the final folder, so the
  *    final folder never holds files without a sentinel or a sentinel without files.
  */
-class BergamotDownloader(
-    private val manager: BergamotModelManager,
-    private val catalog: BergamotCatalog,
+class ModelDownloader(
     private val http: Http = UrlConnectionHttp,
     private val freeBytes: (File) -> Long = { it.usableSpace },
 ) {
-    /** [done] and [total] are uncompressed bytes, so the bar matches the size shown next to the model. */
+    /** [done] and [total] are installed bytes, so the bar matches the size shown next to the model. */
     data class Progress(val done: Long, val total: Long)
 
     sealed interface Outcome {
@@ -48,20 +47,17 @@ class BergamotDownloader(
     /** [partial] is true for a 206 (append to what we have); [length] is the body length or -1. */
     class Response(val code: Int, val body: InputStream?, val partial: Boolean, val length: Long)
 
-    suspend fun install(direction: String, onProgress: (Progress) -> Unit = {}): Outcome = withContext(Dispatchers.IO) {
-        val entry = catalog.directions[direction] ?: return@withContext Outcome.Failed("No catalog entry for $direction")
-        val finalDir = manager.directionDir(direction)
-        val tmpDir = File(finalDir.parentFile, "${finalDir.name}.tmp")
-
-        for (f in entry.files) {
+    suspend fun install(pack: ModelPack, onProgress: (Progress) -> Unit = {}): Outcome = withContext(Dispatchers.IO) {
+        val tmpDir = pack.tmpDir
+        for (f in pack.files) {
             if (f.size <= 0 || !SHA_HEX.matches(f.sha256) || f.name.isBlank() || f.name.contains('/') || f.name.contains('\\') || f.name.startsWith(".")) {
-                return@withContext Outcome.Failed("Bad catalog entry for ${f.name} in $direction")
+                return@withContext Outcome.Failed("Bad catalog entry for ${f.name} in ${pack.key}")
             }
         }
 
-        // Peak use per file is the compressed partial plus the uncompressed copy; budget the full size plus 50 MB.
-        val already = entry.files.sumOf { f -> File(tmpDir, f.name).let { if (it.length() == f.size) f.size else 0L } }
-        val needed = entry.size - already + HEADROOM
+        // Peak use per file is the downloaded copy plus the unpacked one; budget what is left plus 50 MB.
+        val already = pack.files.sumOf { f -> if (File(tmpDir, f.name).length() == f.size) f.size else 0L }
+        val needed = pack.size - already + HEADROOM
         tmpDir.parentFile?.mkdirs()
         val free = freeBytes(tmpDir.parentFile!!)
         if (free < needed) return@withContext Outcome.NotEnoughSpace(needed, free)
@@ -69,11 +65,11 @@ class BergamotDownloader(
 
         var done = 0L
         try {
-            for (f in entry.files) {
+            for (f in pack.files) {
                 val verified = File(tmpDir, f.name)
                 if (verified.length() == f.size && sha256(verified).equals(f.sha256, ignoreCase = true)) {
                     done += f.size
-                    onProgress(Progress(done, entry.size))
+                    onProgress(Progress(done, pack.size))
                     continue
                 }
                 verified.delete()
@@ -82,7 +78,7 @@ class BergamotDownloader(
                 val base = done
                 download(f.url, partial) { received, length ->
                     val share = if (length > 0) (f.size * (received.toDouble() / length)).toLong().coerceAtMost(f.size) else 0L
-                    onProgress(Progress(base + share, entry.size))
+                    onProgress(Progress(base + share, pack.size))
                 }
                 currentCoroutineContext().ensureActive()
 
@@ -100,12 +96,12 @@ class BergamotDownloader(
                 }
                 if (!raw.renameTo(verified)) return@withContext Outcome.Failed("Could not save ${f.name}")
                 done += f.size
-                onProgress(Progress(done, entry.size))
+                onProgress(Progress(done, pack.size))
             }
 
-            File(tmpDir, BergamotModelManager.SENTINEL).writeText(entry.aggregateSha256)
+            File(tmpDir, ModelPack.SENTINEL).writeText(pack.aggregateSha256)
             currentCoroutineContext().ensureActive()
-            swap(tmpDir, finalDir)
+            swap(tmpDir, pack.dir)
             Outcome.Success
         } catch (e: CancellationException) {
             Outcome.Cancelled
@@ -113,12 +109,6 @@ class BergamotDownloader(
             // Keep partial files: the next attempt resumes.
             Outcome.Failed(e.message ?: e.javaClass.simpleName, e)
         }
-    }
-
-    /** Removes a half-finished download (the user cancelled and does not want to resume). */
-    fun discardPartial(direction: String) {
-        val finalDir = manager.directionDir(direction)
-        File(finalDir.parentFile, "${finalDir.name}.tmp").deleteRecursively()
     }
 
     private suspend fun download(url: String, dest: File, onBytes: (Long, Long) -> Unit) {
@@ -198,13 +188,31 @@ class BergamotDownloader(
             old.deleteRecursively()
         }
 
-        /** Plain HttpURLConnection. Asks for identity encoding: the files are already gzip, and we gunzip ourselves. */
+        /**
+         * Plain HttpURLConnection, following redirects (Hugging Face redirects every file to its CDN). Asks for
+         * identity encoding: Mozilla's files are already gzip, and we gunzip them ourselves.
+         */
         val UrlConnectionHttp = Http { url, from ->
-            val conn = URI(url).toURL().openConnection() as HttpURLConnection
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            conn.setRequestProperty("Accept-Encoding", "identity")
-            if (from > 0) conn.setRequestProperty("Range", "bytes=$from-")
+            var target = url
+            var conn: HttpURLConnection
+            var hops = 0
+            while (true) {
+                conn = URI(target).toURL().openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 30_000
+                conn.setRequestProperty("Accept-Encoding", "identity")
+                if (from > 0) conn.setRequestProperty("Range", "bytes=$from-")
+                val code = conn.responseCode
+                val location = conn.getHeaderField("Location")
+                // Java won't follow https→https redirects across hosts on its own; do it by hand, relative or absolute.
+                if (code in 300..399 && location != null && hops++ < 5) {
+                    conn.disconnect()
+                    target = URI(target).resolve(location).toString()
+                    continue
+                }
+                break
+            }
             val code = conn.responseCode
             Response(code, if (code in 200..299) conn.inputStream else conn.errorStream, code == 206, conn.contentLengthLong)
         }

@@ -13,7 +13,10 @@
 | PlayTranslate (github.com/dominostars/playtranslate, commit 8129740) | `ocr/core/FlowGraphStrategy.kt` and `CharClassCoverage.kt` ported to `layout/` with their tests; `translationlog/ContextRing.kt` and the reading-order join adapted in `translate/ContextRing.kt` and `layout/TextBlocks.kt` | GPL-3.0 |
 | PlayTranslate :bergamot module and slimt fork (github.com/dominostars/slimt, branch playtranslate-android) | `bergamot/` (JNI + CMake, package `com.playtranslate.bergamot` kept for the JNI names); `translation/bergamot/BergamotTranslator.kt` copied and `BergamotModelManager.kt` adapted into `translate/bergamot/` | GPL-3.0 (PlayTranslate); slimt GPL-2.0-or-later, with parts under Apache-2.0 and MPL-2.0 (see its COPYRIGHT) |
 | Firefox Translations models (Mozilla, base-memory: ja-en, en-ja/zh/ko/es/fr/de) | Not bundled: downloaded on the phone from Mozilla's public bucket. `assets/translate/bergamot-catalog.json` (from `scripts/gen-bergamot-catalog.mjs`) lists URLs, sizes and SHA-256 | MPL-2.0 |
-| PlayTranslate downloader (`OnDeviceLlmDownloader.runMultiFile`, `LanguagePackStore.safeSwap`) | Adapted in `translate/bergamot/BergamotDownloader.kt` | GPL-3.0 |
+| PlayTranslate downloader (`OnDeviceLlmDownloader.runMultiFile`, `LanguagePackStore.safeSwap`) | Adapted in `translate/ModelDownloader.kt` | GPL-3.0 |
+| PlayTranslate :mnn module and MNN fork (github.com/dominostars/MNN, branch playtranslate-android) | `mnn/` (JNI + CMake, package `com.playtranslate.mnn` kept for the JNI names); the fork is the `mnn/third-party/MNN` submodule | GPL-3.0 (PlayTranslate); MNN Apache-2.0 (Alibaba) |
+| PlayTranslate `MnnTranslator` and `HyMtChatTemplate` | Adapted in `translate/mnn/MnnTranslator.kt` and `translate/mnn/HyMtChatTemplate.kt` | GPL-3.0 |
+| Hy-MT2 1.8B (Tencent), MNN conversion by starsharp06sharp (huggingface.co/starsharp06sharp/Hy-MT2-1.8B-MNN, commit 1f4534b) | Not bundled: downloaded on the phone from Hugging Face. Pinned file list in `translate/mnn/HyMt2Engine.kt` | Apache-2.0 |
 
 Model files and SHA-256:
 
