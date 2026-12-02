@@ -76,6 +76,7 @@ class ReaderActivity : Activity() {
     private var popup: EntryPopup? = null
     /** Whatever card popupHost shows (dictionary popup, note or translation card), for hit-testing; null when none. */
     private var card: View? = null
+    private var cardKind = CardKind.Popup
     private val swallow = TouchSwallow()
     private var tapSeq = 0
     private var barsShown = false
@@ -116,16 +117,17 @@ class ReaderActivity : Activity() {
         popupHost = object : FrameLayout(this) {
             // A touch outside the card closes it and is not passed on, like the game overlay. The whole gesture is
             // swallowed (not just the DOWN), or the page would get the UP/MOVE of a touch it never saw start.
+            // A note is the exception: it closes and the tap falls through to the page, whole gesture included.
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
                 if (ev.actionMasked != MotionEvent.ACTION_DOWN) return false
                 val c = card ?: return false
                 // The card is placed with translation, so test against x/y (which include it), not left/top.
                 val inside = ev.x >= c.x && ev.x <= c.x + c.width && ev.y >= c.y && ev.y <= c.y + c.height
-                if (!inside) {
-                    swallow.begin()
-                    closePopup()
-                }
-                return !inside
+                if (inside) return false
+                val swallowed = swallowsClosingTap(cardKind)
+                if (swallowed) swallow.begin()
+                closePopup()
+                return swallowed
             }
 
             override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -281,15 +283,16 @@ class ReaderActivity : Activity() {
             check(p, r)
         }
         popup = p
-        attachCard(p.view, word) { popup === p }
+        attachCard(p.view, CardKind.Popup, word) { popup === p }
         js("Reader.highlight(${results[0].matched.length})")
         check(p, results[0])
         translate(p, sentence.trim())
     }
 
     /** Puts [v] in popupHost next to [word] (frame px) and keeps it placed while [current] holds. */
-    private fun attachCard(v: View, word: Box, current: () -> Boolean) {
+    private fun attachCard(v: View, kind: CardKind, word: Box, current: () -> Boolean) {
         card = v
+        cardKind = kind
         popupHost.removeAllViews()
         popupHost.addView(v, FrameLayout.LayoutParams(-2, -2))
         popupHost.visibility = View.VISIBLE
@@ -307,10 +310,10 @@ class ReaderActivity : Activity() {
         return Box(r.left * d, r.top * d, r.right * d, r.bottom * d)
     }
 
-    /** A transient message card near [cssRect]; any tap closes it, and it goes by itself after about 2 s. */
+    /** A transient message card near [cssRect]; any tap closes it (and still reaches the page), and it goes by itself after about 2 s. */
     private fun showNote(message: String, cssRect: RectF) {
         val v = ReaderCard.note(this, message).view
-        attachCard(v, cssBox(cssRect)) { card === v }
+        attachCard(v, CardKind.Note, cssBox(cssRect)) { card === v }
         main.postDelayed({ if (card === v && !isDestroyed) closePopup() }, NOTE_MS)
     }
 
@@ -340,7 +343,7 @@ class ReaderActivity : Activity() {
                 if (seq != translateSeq || isDestroyed) return@post
                 val c = TranslationCard(this@ReaderActivity, text, noModel = !can)
                 val v = c.view
-                attachCard(v, cssBox(cssRect)) { card === v }
+                attachCard(v, CardKind.Translation, cssBox(cssRect)) { card === v }
                 if (!can) return@post
                 scope.launch(Dispatchers.IO) {
                     val shown = try {
