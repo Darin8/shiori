@@ -27,6 +27,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":bergamot"))
     implementation("com.github.ankidroid:Anki-Android:api-v1.1.0")
     implementation("androidx.core:core:1.15.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
