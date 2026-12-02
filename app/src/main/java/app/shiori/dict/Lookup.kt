@@ -74,40 +74,6 @@ class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector)
         else -> a.exact && !b.exact
     }
 
-    private fun variants(s: String): Set<String> {
-        val full = toFullWidth(s)
-        return linkedSetOf(s, toHiragana(s), full, toHiragana(full))
-    }
-
-    private fun toHiragana(s: String) = buildString {
-        for (c in s) append(if (c in 'ァ'..'ヶ') (c - 0x60) else c)
-    }
-
-    private fun toFullWidth(s: String): String {
-        val sb = StringBuilder()
-        var i = 0
-        while (i < s.length) {
-            val c = s[i]
-            when {
-                c in '!'..'~' -> sb.append(c + 0xFEE0)
-                c in 'ｦ'..'ﾝ' -> {
-                    val next = s.getOrNull(i + 1)
-                    val joined = if (next == 'ﾞ' || next == 'ﾟ') Normalizer.normalize("$c$next", Normalizer.Form.NFKC) else null
-                    if (joined != null && joined.length == 1) {
-                        sb.append(joined)
-                        i++
-                    } else {
-                        sb.append(Normalizer.normalize(c.toString(), Normalizer.Form.NFKC))
-                    }
-                }
-                c == 'ｰ' -> sb.append('ー')
-                else -> sb.append(c)
-            }
-            i++
-        }
-        return sb.toString()
-    }
-
     private fun isWordChar(s: String, i: Int): Boolean {
         val c = s[i]
         if (Character.isSurrogate(c)) {
@@ -119,4 +85,38 @@ class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector)
             c in '一'..'鿿' || c in '㐀'..'䶿' || c in '豈'..'﫿' ||
             c == '々' || c == '〆' || c in 'ｦ'..'ﾟ'
     }
+}
+
+internal fun variants(s: String): Set<String> {
+    val full = toFullWidth(s)
+    return linkedSetOf(s, toHiragana(s), full, toHiragana(full))
+}
+
+internal fun toHiragana(s: String) = buildString {
+    for (c in s) append(if (c in 'ァ'..'ヶ') (c - 0x60) else c)
+}
+
+internal fun toFullWidth(s: String): String {
+    val sb = StringBuilder()
+    var i = 0
+    while (i < s.length) {
+        val c = s[i]
+        when {
+            c in '!'..'~' -> sb.append(c + 0xFEE0)
+            c in 'ｦ'..'ﾝ' -> {
+                val next = s.getOrNull(i + 1)
+                val joined = if (next == 'ﾞ' || next == 'ﾟ') Normalizer.normalize("$c$next", Normalizer.Form.NFKC) else null
+                if (joined != null && joined.length == 1) {
+                    sb.append(joined)
+                    i++
+                } else {
+                    sb.append(Normalizer.normalize(c.toString(), Normalizer.Form.NFKC))
+                }
+            }
+            c == 'ｰ' -> sb.append('ー')
+            else -> sb.append(c)
+        }
+        i++
+    }
+    return sb.toString()
 }

@@ -52,6 +52,10 @@ class EntryPopup(
     unavailableLabel: String? = null,
     /** Colours: the phone's setting over a game, the reader's own theme in the reader. */
     private val pal: SumiPalette = Sumi.palette(context),
+    /** Fixed width in px; null is the overlay's width (40% of the screen, at least 300dp). */
+    widthOverridePx: Int? = null,
+    /** How much of the screen height the card may take before its glossary scrolls. */
+    private val maxHeightFraction: Float = 0.55f,
 ) {
     var onIndexChanged: ((LookupResult) -> Unit)? = null
     var onClose: (() -> Unit)? = null
@@ -66,7 +70,7 @@ class EntryPopup(
     private fun dp(v: Int) = (v * density).toInt()
 
     /** Fixed popup width in px (content never changes it). */
-    val widthPx = popupWidth(metrics.widthPixels, density)
+    val widthPx = widthOverridePx ?: popupWidth(metrics.widthPixels, density)
 
     private val regular = Sumi.font(context, 400)
     private val semibold = Sumi.font(context, 600)
@@ -134,7 +138,7 @@ class EntryPopup(
             addView(headword, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(2) })
             addView(addButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(12) })
         }
-        val maxCardDefault = (metrics.heightPixels * 0.55f).toInt()
+        val maxCardDefault = (metrics.heightPixels * maxHeightFraction).toInt()
         val card = object : LinearLayout(context) {
             override fun onMeasure(w: Int, h: Int) {
                 val cap = popupView.maxTotalHeight

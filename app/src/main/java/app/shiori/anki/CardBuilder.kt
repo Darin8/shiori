@@ -30,7 +30,8 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
     val matched = input.result.matched
     val start = input.matchStart.coerceIn(0, input.line.length)
     val end = (start + matched.length).coerceAtMost(input.line.length)
-    val sentence = escapeHtml(input.line.substring(0, start)) + "<b>" + escapeHtml(input.line.substring(start, end)) +
+    // A word added from the dictionary has no sentence and no picture: both fields stay empty.
+    val sentence = if (input.line.isEmpty()) "" else escapeHtml(input.line.substring(0, start)) + "<b>" + escapeHtml(input.line.substring(start, end)) +
         "</b>" + escapeHtml(input.line.substring(end))
     val expression = escapeHandlebars(entry.expression)
 
@@ -40,7 +41,7 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         "WordReading" to escapeHandlebars(furiganaPlain(entry.expression, entry.reading)),
         "PrimaryDefinition" to JpmnTemplates.definitionList(entry, JpmnTemplates.primaryTypes(entry.dictionary)),
         "Sentence" to sentence,
-        "Picture" to "<img src=\"${input.pictureFileName}\">",
+        "Picture" to if (input.pictureFileName.isEmpty()) "" else "<img src=\"${input.pictureFileName}\">",
         "PASilence" to "[sound:_silence.wav]",
         "WordReadingHiragana" to JpmnTemplates.wordReadingHiragana(entry),
         "FrequenciesStylized" to JpmnTemplates.frequencies(input.result.frequencies),
