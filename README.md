@@ -21,7 +21,7 @@
 - Per-game OCR regions you draw, move and resize.
 - Works with Yomitan dictionaries: term dictionaries such as Jitendex and JMdict, and frequency lists such as JPDB.
 - OCR runs on the device (Meiki OCR, with ML Kit as fallback). Nothing leaves your device unless you turn on line translation.
-- Optional line translation: the popup shows a translation of the tapped line, from a translation server you run yourself.
+- Optional translation: the popup shows a translation of the dialogue box you tapped in, from a translation server you run yourself.
 
 ## Getting started
 
@@ -40,7 +40,7 @@
 
 ## Translating lines
 
-Translation is off by default. To turn it on, tap **Set up** next to **Translate lines** and enter any OpenAI-compatible server: llama.cpp's `llama-server`, LM Studio or Ollama on a PC on your network, or a hosted API. **Test** translates a sample sentence. Once it works, the popup shows the tapped line's translation under the entry, and earlier lines on screen go along as context. On-device models are planned.
+Translation is off by default. To turn it on, tap **Set up** next to **Translate lines** and enter any OpenAI-compatible server: llama.cpp's `llama-server`, LM Studio or Ollama on a PC on your network, or a hosted API. **Test** translates a sample sentence. Once it works, the popup shows a translation of the whole text block you tapped in (the dialogue box or speech bubble, grouped the way PlayTranslate does it) under the entry, and your last few translations go along as context. On-device models are planned.
 
 ## Building
 

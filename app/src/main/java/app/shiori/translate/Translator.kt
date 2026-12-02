@@ -17,8 +17,8 @@ enum class EngineKind {
 data class TranslationRequest(
     val text: String,
     val pair: LanguagePair,
-    /** Previous lines (oldest first), e.g. earlier subtitle cues or VN dialogue. LLM engines use it. */
-    val context: List<String> = emptyList(),
+    /** Recent translations (oldest first), sent to server LLMs as context. On-device models get none (prefill cost). */
+    val history: List<ContextRing.Pair> = emptyList(),
     /** Fixed renderings for names and terms, e.g. "ルフィ" → "Luffy". */
     val glossary: Map<String, String> = emptyMap(),
 )

@@ -36,7 +36,7 @@ class TranslationTest {
         val b = FakeEngine("b")
         val service = TranslationService(listOf(a, b))
         assertEquals("[b] こんにちは", service.translate(TranslationRequest(" こんにちは ", jaEn)).text)
-        val again = service.translate(TranslationRequest("こんにちは", jaEn, context = listOf("x")))
+        val again = service.translate(TranslationRequest("こんにちは", jaEn, history = listOf(ContextRing.Pair("x", "y", 0, "ja", "en"))))
         assertTrue(again.fromCache)
         assertEquals(1, b.calls)
     }
@@ -54,7 +54,7 @@ class TranslationTest {
         assertFails { TranslationService(emptyList()).translate(TranslationRequest("猫", jaEn)) }
     }
 
-    @Test fun `llm translator builds prompt with context and glossary, then cleans output`() = runTest {
+    @Test fun `llm translator builds prompt with history and glossary, then cleans output`() = runTest {
         var seen: List<ChatMessage> = emptyList()
         val backend = object : LlmBackend {
             override val isLoaded = true
@@ -64,17 +64,19 @@ class TranslationTest {
             }
         }
         val llm = LlmTranslator("qwen", "Qwen", backend, setOf("ja", "en"))
-        val out = llm.translate(TranslationRequest("ただいま！", jaEn, context = listOf("おかえり"), glossary = mapOf("ルフィ" to "Luffy")))
+        val history = listOf(ContextRing.Pair("おかえり", "Welcome back", 0, "ja", "en"))
+        val out = llm.translate(TranslationRequest("ただいま！", jaEn, history = history, glossary = mapOf("ルフィ" to "Luffy")))
         assertEquals("I'm home!", out)
         assertEquals(ChatMessage.Role.SYSTEM, seen.first().role)
         assertTrue(seen.first().content.contains("ルフィ → Luffy"))
-        assertTrue(seen.last().content.contains("> おかえり"))
+        assertTrue(seen.last().content.startsWith("Recent dialogue lines, for context only:\n- おかえり → Welcome back\n\n"))
         assertTrue(seen.last().content.endsWith("ただいま！"))
         assertFalse(llm.supports(LanguagePair("ja", "ja")))
     }
 
-    @Test fun `mt-model prompt is a single user turn`() {
-        val msgs = TranslationPrompt.build(TranslationRequest("猫", jaEn), PromptStyle.MT_MODEL)
+    @Test fun `mt-model prompt is a single user turn without history`() {
+        val history = listOf(ContextRing.Pair("犬", "Dog", 0, "ja", "en"))
+        val msgs = TranslationPrompt.build(TranslationRequest("猫", jaEn, history = history), PromptStyle.MT_MODEL)
         assertEquals(1, msgs.size)
         assertEquals("Translate the following segment into English, without additional explanation.\n\n猫", msgs.single().content)
     }

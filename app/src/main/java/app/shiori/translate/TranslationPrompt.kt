@@ -19,26 +19,17 @@ object TranslationPrompt {
 
     fun languageName(code: String) = names[code] ?: names[code.substringBefore('-')] ?: code
 
-    /** How many previous lines to include. Small models get confused by long histories. */
-    const val MAX_CONTEXT_LINES = 6
-
     fun build(request: TranslationRequest, style: PromptStyle): List<ChatMessage> {
         val src = languageName(request.pair.source)
         val tgt = languageName(request.pair.target)
         return when (style) {
-            PromptStyle.MT_MODEL -> {
-                val user = buildString {
-                    val context = request.context.takeLast(MAX_CONTEXT_LINES)
-                    if (context.isNotEmpty()) {
-                        append(context.joinToString("\n"))
-                        append("\nUsing the text above as context, translate the following segment into $tgt, without additional explanation.\n\n")
-                    } else {
-                        append("Translate the following segment into $tgt, without additional explanation.\n\n")
-                    }
-                    append(request.text)
-                }
-                listOf(ChatMessage(ChatMessage.Role.USER, user))
-            }
+            // Dedicated MT models get their fixed template and no history, as in PlayTranslate.
+            PromptStyle.MT_MODEL -> listOf(
+                ChatMessage(
+                    ChatMessage.Role.USER,
+                    "Translate the following segment into $tgt, without additional explanation.\n\n${request.text}",
+                ),
+            )
             PromptStyle.GENERAL -> {
                 val system = buildString {
                     append("You are a professional $src-to-$tgt translator for games, anime, manga and novels. ")
@@ -49,15 +40,7 @@ object TranslationPrompt {
                         request.glossary.forEach { (k, v) -> append("- $k → $v\n") }
                     }
                 }
-                val user = buildString {
-                    val context = request.context.takeLast(MAX_CONTEXT_LINES)
-                    if (context.isNotEmpty()) {
-                        append("Previous lines (for context only, do not translate):\n")
-                        context.forEach { append("> ").append(it).append('\n') }
-                        append('\n')
-                    }
-                    append("Translate:\n").append(request.text)
-                }
+                val user = ContextRing.block(request.history) + "Translate:\n" + request.text
                 listOf(ChatMessage(ChatMessage.Role.SYSTEM, system), ChatMessage(ChatMessage.Role.USER, user))
             }
         }

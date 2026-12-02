@@ -10,6 +10,7 @@ import app.shiori.dict.DictionaryDb
 import app.shiori.dict.Lookup
 import app.shiori.hotkey.HotkeyService
 import app.shiori.ocr.defaultOcrEngine
+import app.shiori.translate.ContextRing
 import app.shiori.translate.LanguagePair
 import app.shiori.translate.TranslationRequest
 import app.shiori.translate.TranslationResult
@@ -51,9 +52,21 @@ class ShioriApp : Application() {
         kotlinx.coroutines.runBlocking { translation.setPreferences(translationSettings.engines()) }
     }
 
-    /** Translates one OCR line (Japanese → the user's target). Suspends on network; throws on failure. */
-    suspend fun translateLine(line: String, context: List<String> = emptyList()): TranslationResult =
-        translation.translate(
-            TranslationRequest(line, LanguagePair(TranslationSettings.SOURCE_LANGUAGE, translationSettings.targetLanguage), context),
+    /** Recent translations, sent along as context; cleared when a capture session ends. */
+    val contextRing = ContextRing()
+
+    /**
+     * Translates one unit of Japanese (a text block from the overlay, a sentence from a reader) into the user's target
+     * language, with the recent translations as context, and records the result for the next call. Suspends on
+     * network; throws on failure.
+     */
+    suspend fun translateText(text: String): TranslationResult {
+        val source = TranslationSettings.SOURCE_LANGUAGE
+        val target = translationSettings.targetLanguage
+        val result = translation.translate(
+            TranslationRequest(text, LanguagePair(source, target), history = contextRing.recent(source, target, exclude = text.trim())),
         )
+        contextRing.push(text.trim(), result.text, source, target)
+        return result
+    }
 }
