@@ -31,6 +31,14 @@ class AddGate(var state: AddState) {
     }
 }
 
+/** The line translation shown at the bottom of the popup. */
+sealed interface LineTranslation {
+    data object Hidden : LineTranslation
+    data object Pending : LineTranslation
+    data class Done(val text: String) : LineTranslation
+    data class Failed(val reason: String) : LineTranslation
+}
+
 /** How common a word is, 0.05..1, from its frequency rank: fill = clamp(1 - log10(rank) / 5, 0.05, 1). */
 fun commonness(rank: Int): Float = (1f - log10(rank.coerceAtLeast(1).toFloat()) / 5f).coerceIn(0.05f, 1f)
 
@@ -64,6 +72,11 @@ class EntryPopup(
     private val meta = ChipFlow(context, dp(10), dp(2)).apply { clipChildren = false }
     private val status = text(11f, Sumi.SECONDARY)
     private val glossary = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val translationRule = View(context).apply { setBackgroundColor(Sumi.HAIR); visibility = View.GONE }
+    private val translationText = text(14f, Color.parseColor("#C9D0DB")).apply {
+        visibility = View.GONE
+        setLineSpacing(0f, 1.1f)
+    }
     private val prev = stepButton("‹") { step(-1) }
     private val next = stepButton("›") { step(1) }
     private val counter = text(12f, Sumi.SECONDARY).apply { gravity = Gravity.CENTER; setPadding(dp(4), 0, dp(4), 0) }
@@ -162,6 +175,8 @@ class EntryPopup(
             addView(meta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
             addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            addView(translationRule, LinearLayout.LayoutParams(-1, 1).apply { topMargin = dp(10) })
+            addView(translationText, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
         view = popupView.apply {
             val shadowPad = dp(SHADOW_PAD_DP) // room for the shadow
@@ -172,6 +187,20 @@ class EntryPopup(
     }
 
     fun current(): LookupResult = results[index]
+
+    /** Shows (or hides) the translation of the OCR line under the entry. Main thread. */
+    fun setTranslation(t: LineTranslation) {
+        val shown = t != LineTranslation.Hidden
+        translationRule.visibility = if (shown) View.VISIBLE else View.GONE
+        translationText.visibility = if (shown) View.VISIBLE else View.GONE
+        when (t) {
+            LineTranslation.Hidden -> translationText.text = ""
+            LineTranslation.Pending -> { translationText.text = "Translating…"; translationText.setTextColor(Sumi.META) }
+            is LineTranslation.Done -> { translationText.text = t.text; translationText.setTextColor(Color.parseColor("#C9D0DB")) }
+            is LineTranslation.Failed -> { translationText.text = t.reason; translationText.setTextColor(Sumi.META) }
+        }
+        translationText.contentDescription = if (t is LineTranslation.Done) "Line translation: ${t.text}" else null
+    }
 
     fun setAddState(state: AddState, unavailableLabel: String? = null) {
         gate.state = state
