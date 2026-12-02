@@ -146,13 +146,14 @@ class DictSearchTest {
         assertEquals("to eat; to live on (e.g. a salary); to subsist on", d.glosses)
     }
 
-    @Test fun entryResultsJoinSensesAndSkipForms() {
+    @Test fun entryResultsKeepTheSenseRowsAndTheFormsRowLast() {
         val r = search.search("neko").first().let { search.entryResults(it.expression, it.reading) }
         assertEquals(1, r.size)
-        val senses = app.shiori.overlay.glossarySenses(r.first().entry.glossaryJson).senses
-        assertEquals(2, senses.size)
-        assertEquals(listOf("cat (esp. the domestic cat, Felis catus)", "feline"), senses[0].glosses)
-        assertEquals(listOf("shamisen"), senses[1].glosses)
+        val senses = r.first().senses
+        assertEquals(listOf("1 n", "2 n", "forms"), senses.map { it.definitionTags.joinToString(" ") })
+        assertEquals(listOf("cat (esp. the domestic cat, Felis catus)", "feline"), app.shiori.overlay.glossaryPlainLines(senses[0].glossaryJson))
+        assertEquals(listOf("shamisen"), app.shiori.overlay.glossaryPlainLines(senses[1].glossaryJson))
+        assertEquals(senses[0], r.first().entry)
     }
 
     @Test fun noResults() {

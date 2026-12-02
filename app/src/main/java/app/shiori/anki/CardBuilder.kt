@@ -39,7 +39,7 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         "Key" to expression,
         "Word" to expression,
         "WordReading" to escapeHandlebars(furiganaPlain(entry.expression, entry.reading)),
-        "PrimaryDefinition" to JpmnTemplates.definitionList(entry, JpmnTemplates.primaryTypes(entry.dictionary)),
+        "PrimaryDefinition" to JpmnTemplates.definitionList(input.result.senses, JpmnTemplates.primaryTypes(entry.dictionary)),
         "Sentence" to sentence,
         "Picture" to if (input.pictureFileName.isEmpty()) "" else "<img src=\"${input.pictureFileName}\">",
         "PASilence" to "[sound:_silence.wav]",
@@ -50,7 +50,7 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         // one; a card has one entry, so both stay empty.
         "SecondaryDefinition" to "",
         "ExtraDefinitions" to "",
-        "UtilityDictionaries" to JpmnTemplates.definitionList(entry, setOf(DictType.Utility)),
+        "UtilityDictionaries" to JpmnTemplates.definitionList(input.result.senses, setOf(DictType.Utility)),
     )
     return fieldNames.associateWith { values[it] ?: "" }
 }
@@ -95,10 +95,27 @@ internal object JpmnTemplates {
 
     fun primaryTypes(dictionary: String): Set<DictType> = if (isPrimary(dictionary)) setOf(dictType(dictionary)) else emptySet()
 
-    /** `<ol><li data-details="D">…</li></ol>`, or "" when the entry's dictionary is not of one of [types]. */
-    fun definitionList(entry: TermEntry, types: Set<DictType>): String {
-        if (dictType(entry.dictionary) !in types) return ""
-        return "<ol><li data-details=\"${escapeHandlebars(entry.dictionary)}\">${glossarySingle(entry)}</li></ol>"
+    /**
+     * `<ol><li data-details="D">…</li></ol>`, or "" when the dictionary is not of one of [types]. [rows] are the word's
+     * rows in that dictionary: a dictionary with one row per sense (yomitan JMdict) gives one `<li>` per row.
+     *
+     * Follows jp-mining-note yomichan_templates/bottom.txt (master, github.com/Aquafina-water-bottle/jp-mining-note):
+     * `_jpmn-get-primary-definition-value` (lines ~291-302) and `jpmn-utility-dictionaries` (~620-640) loop
+     * `{{#each definition.definitions}}` and print `<li data-details="{{dictionary}}">` + `_jpmn-glossary-single` for
+     * every definition of the primary dictionary (resp. of each utility dictionary), so each row is its own `<li>`.
+     * Yomitan's "group" mode (yomidevs/yomitan dec411c, ext/js/language/translator.js `_addTermDefinitions`, `_sortTermDictionaryEntryDefinitions`,
+     * anki-note-data-creator.js `createCachedValue` ~l.570-610) makes each term-bank row one definition with its own
+     * `definitionTags`, ordered by dictionary, then score descending (sense 1 first, the `forms` row, scored lowest,
+     * last). `_flagRedundantDefinitionTags` marks a repeated part of speech `redundant`, but `_jpmn-glossary-single2`
+     * (~l.332-360) loops `definitionTags` without testing `redundant` (only Yomitan's own default template does, with
+     * compact tags), so repeated tags are kept on every `<li>`; the `forms` row is a `<li>` like any other.
+     */
+    fun definitionList(rows: List<TermEntry>, types: Set<DictType>): String {
+        val first = rows.firstOrNull() ?: return ""
+        if (dictType(first.dictionary) !in types) return ""
+        return rows.joinToString("", "<ol>", "</ol>") { row ->
+            "<li data-details=\"${escapeHandlebars(row.dictionary)}\">${glossarySingle(row)}</li>"
+        }
     }
 
     private fun glossarySingle(entry: TermEntry): String {

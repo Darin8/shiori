@@ -12,7 +12,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import app.shiori.dict.LookupResult
+import app.shiori.dict.TermEntry
 import app.shiori.dict.groupFrequencies
+import app.shiori.dict.isFormsRow
+import app.shiori.dict.senseNumber
 import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
 import kotlin.math.log10
@@ -112,6 +115,8 @@ class EntryPopup(
     private inner class PopupView : LinearLayout(context), HeightLimited {
         override fun limitHeight(px: Int?) {
             maxTotalHeight = px ?: Int.MAX_VALUE
+            // The card reads the cap in its own onMeasure, which a requestLayout on this view alone would skip.
+            for (i in 0 until childCount) getChildAt(i).forceLayout()
             requestLayout()
         }
         var maxTotalHeight = Int.MAX_VALUE
@@ -119,6 +124,22 @@ class EntryPopup(
             // Fixed width regardless of the parent's spec or the content.
             super.onMeasure(MeasureSpec.makeMeasureSpec(widthPx, MeasureSpec.EXACTLY), h)
         }
+    }
+
+    /** The definitions: everything under the header scrolls, with a scrollbar and a fading edge showing there is more. */
+    private val scroll = CappedScroll(context).apply {
+        addView(glossary)
+        isVerticalScrollBarEnabled = true
+        scrollBarStyle = View.SCROLLBARS_OUTSIDE_OVERLAY
+        isScrollbarFadingEnabled = false
+        isVerticalFadingEdgeEnabled = true
+        setFadingEdgeLength(dp(28))
+        overScrollMode = View.OVER_SCROLL_NEVER
+        clipToPadding = false
+        setPadding(0, 0, dp(8), 0)
+        // The card does not clip its children (the pager sticks out to the left), so clip the definitions to their own
+        // area here or scrolled text would draw over the header.
+        addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ -> v.clipBounds = android.graphics.Rect(0, 0, r - l, b - t) }
     }
 
     val view: View
@@ -129,8 +150,6 @@ class EntryPopup(
 
     init {
         require(results.isNotEmpty()) { "EntryPopup needs at least one result" }
-        val scroll = CappedScroll(context).apply { addView(glossary); isVerticalScrollBarEnabled = true }
-
         // Headword takes the width left beside Add (RubyView wraps, never clips); Add is pinned top right.
         val head = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -212,16 +231,25 @@ class EntryPopup(
         bindAdd()
     }
 
-    /** Gamepad: A adds, left/right step, B closes. Returns true when the key was used. */
+    /** Gamepad: A adds, left/right step, up/down scroll the definitions (only while they can), B closes. Returns true when the key was used. */
     fun onKey(keyCode: Int): Boolean = when (keyCode) {
         KeyEvent.KEYCODE_BUTTON_A -> {
             press()
             true
         }
+        KeyEvent.KEYCODE_DPAD_UP -> scrollDefinitions(-1)
+        KeyEvent.KEYCODE_DPAD_DOWN -> scrollDefinitions(1)
         KeyEvent.KEYCODE_DPAD_LEFT -> { step(-1); true }
         KeyEvent.KEYCODE_DPAD_RIGHT -> { step(1); true }
         KeyEvent.KEYCODE_BUTTON_B -> { onClose?.invoke(); true }
         else -> false
+    }
+
+    /** Scrolls the definitions by most of a screenful of the scroll area; false when they cannot move that way. */
+    private fun scrollDefinitions(direction: Int): Boolean {
+        if (!scroll.canScrollVertically(direction)) return false
+        scroll.smoothScrollBy(0, direction * maxOf(dp(48), scroll.height * 3 / 4))
+        return true
     }
 
     private fun press() {
@@ -265,30 +293,87 @@ class EntryPopup(
                 LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(3) },
             )
         }
-        g.senses.forEachIndexed { i, s ->
-            val sb = SpannableStringBuilder()
-            if (s.tags.isNotEmpty()) {
-                val start = sb.length
-                sb.append(s.tags.joinToString(" ")).append("  ")
-                sb.setSpan(android.text.style.ForegroundColorSpan(pal.onSurfaceVariant), start, sb.length, 0)
-                sb.setSpan(android.text.style.RelativeSizeSpan(0.8f), start, sb.length, 0)
+        val rows = r.senses.filter { !it.isFormsRow }
+        // A per-sense dictionary (JMdict) has one row per sense, numbered in its tags; the others keep their senses in one row.
+        // A single JMdict row without a number (a one-sense word) is told apart by having its tags only in the row: Jitendex's
+        // part-of-speech and sense tags are inside its glossary.
+        val perSense = rows.size > 1 || rows.firstOrNull()?.let { row ->
+            row.senseNumber != null ||
+                (g.partsOfSpeech.isEmpty() && g.senses.all { it.tags.isEmpty() } && row.definitionTags.any { it.toIntOrNull() == null })
+        } == true
+        if (perSense) {
+            addSenseRows(rows)
+            r.senses.firstOrNull { it.isFormsRow }?.let { addForms(it) }
+        } else {
+            g.senses.forEachIndexed { i, s ->
+                val sb = SpannableStringBuilder()
+                if (s.tags.isNotEmpty()) appendTags(sb, s.tags)
+                sb.append(s.glosses.joinToString("; "))
+                glossary.addView(numbered("${i + 1}.", sb), LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) 0 else dp(4) })
             }
-            sb.append(s.glosses.joinToString("; "))
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(
-                    text(15f, pal.onSurfaceVariant).apply { this.text = "${i + 1}."; setLineSpacing(0f, 1.0f) },
-                    LinearLayout.LayoutParams(dp(24), -2),
-                )
-                addView(
-                    text(15f, pal.onSurface).apply { this.text = sb; setLineSpacing(0f, 1.0f) },
-                    LinearLayout.LayoutParams(0, -2, 1f),
-                )
-            }
-            glossary.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) 0 else dp(4) })
         }
+        scroll.scrollTo(0, 0)
         counter.text = "${index + 1}/${results.size}"
         bindAdd()
+    }
+
+    private fun appendTags(sb: SpannableStringBuilder, tags: List<String>) {
+        if (tags.isEmpty()) return
+        val start = sb.length
+        sb.append(tags.joinToString(" ")).append("  ")
+        sb.setSpan(android.text.style.ForegroundColorSpan(pal.onSurfaceVariant), start, sb.length, 0)
+        sb.setSpan(android.text.style.RelativeSizeSpan(0.8f), start, sb.length, 0)
+    }
+
+    /** [number] in a fixed column (none when null: the text takes the full width) and [body] beside it. */
+    private fun numbered(number: String?, body: CharSequence, numberWidthDp: Int = 24): View = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        if (number != null) {
+            addView(
+                text(15f, pal.onSurfaceVariant).apply { this.text = number; setLineSpacing(0f, 1.0f) },
+                LinearLayout.LayoutParams(dp(numberWidthDp), -2),
+            )
+        }
+        addView(
+            text(15f, pal.onSurface).apply { this.text = body; setLineSpacing(0f, 1.0f) },
+            LinearLayout.LayoutParams(0, -2, 1f),
+        )
+    }
+
+    /**
+     * One numbered item per row: the number, the row's part-of-speech and usage tags (its definition tags without the
+     * number, muted), its definition lines, then cross-references ("see: …") on their own muted lines. A lone sense
+     * has no number.
+     */
+    private fun addSenseRows(rows: List<TermEntry>) {
+        // The number column is as wide as the longest label ("10." needs more than "1.").
+        val widest = rows.indices.maxOf { i -> (rows[i].senseNumber ?: (i + 1)).toString().length }
+        val numberWidthDp = 24 + 9 * (widest - 1)
+        rows.forEachIndexed { i, row ->
+            val lines = glossaryPlainLines(row.glossaryJson)
+            val definitions = glossaryDefinitionLines(row.glossaryJson).ifEmpty { lines }
+            val sb = SpannableStringBuilder()
+            appendTags(sb, row.definitionTags.filter { it.toIntOrNull() == null })
+            sb.append(definitions.joinToString("; "))
+            for (ref in lines.filter { it !in definitions }) {
+                val start = sb.length
+                sb.append("\n").append(ref)
+                sb.setSpan(android.text.style.ForegroundColorSpan(pal.onSurfaceVariant), start, sb.length, 0)
+                sb.setSpan(android.text.style.RelativeSizeSpan(0.85f), start, sb.length, 0)
+            }
+            val number = if (rows.size > 1) "${row.senseNumber ?: (i + 1)}." else null
+            glossary.addView(numbered(number, sb, numberWidthDp), LinearLayout.LayoutParams(-1, -2).apply { topMargin = if (i == 0) 0 else dp(4) })
+        }
+    }
+
+    /** The `forms` row of a per-sense dictionary: "Also written: 猫, ネコ". */
+    private fun addForms(row: TermEntry) {
+        val forms = glossaryPlainLines(row.glossaryJson)
+        if (forms.isEmpty()) return
+        glossary.addView(
+            text(12f, pal.onSurfaceVariant).apply { text = "Also written: " + forms.joinToString(", ") },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+        )
     }
 
     private fun bindAdd() {

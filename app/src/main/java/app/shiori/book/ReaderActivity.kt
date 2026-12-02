@@ -35,8 +35,10 @@ import app.shiori.layout.Sentences
 import app.shiori.overlay.AddState
 import app.shiori.overlay.Box
 import app.shiori.overlay.EntryPopup
+import app.shiori.overlay.HeightLimited
 import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.placePopup
+import app.shiori.overlay.popupHeightCap
 import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
 import kotlinx.coroutines.CoroutineScope
@@ -369,6 +371,11 @@ class ReaderActivity : Activity() {
         card = v
         updateBackCallback()
         cardKind = kind
+        // A tall entry scrolls inside the room above or below the word instead of covering it; the cap depends on the word
+        // alone, so the card's own height cannot make it flip (and it is set before the first measure, outside a layout pass).
+        (v as? HeightLimited)?.limitHeight(
+            if (web.height > 0) popupHeightCap(web.height, word, minBand = (MIN_CARD_BAND_DP * resources.displayMetrics.density).toInt()) else null,
+        )
         popupHost.removeAllViews()
         popupHost.addView(v, FrameLayout.LayoutParams(-2, -2))
         popupHost.visibility = View.VISIBLE
@@ -504,6 +511,9 @@ class ReaderActivity : Activity() {
         private const val ASSETS_ORIGIN = "https://appassets.shiori"
         private const val BOOK_ORIGIN = "https://book.shiori"
         private const val NOTE_MS = 2000L
+
+        /** Least free height above or below the tapped word worth shrinking a dictionary card into; otherwise it sits beside the word. */
+        private const val MIN_CARD_BAND_DP = 200
 
         /** The app's font, for the reader's bars and sheets (reader.css declares them with @font-face). */
         private val FONTS = mapOf(

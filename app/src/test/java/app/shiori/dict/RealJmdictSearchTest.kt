@@ -68,6 +68,23 @@ class RealJmdictSearchTest {
             say("REAL-SEARCH describe(猫): ${d.partsOfSpeech} ${d.glosses}")
             val entries = show("cat").first().let { search.entryResults(it.expression, it.reading) }
             say("REAL-SEARCH entryResults(猫): ${entries.size} entries")
+
+            // One row per sense: the lookup carries every sense of the word, in order, with the forms row last.
+            val lookup = Lookup(db, deinflector)
+            val cat = lookup.at("猫", 0).first { it.entry.dictionary.startsWith("JMdict") }
+            say("REAL-SEARCH at(猫): ${cat.entry.expression}/${cat.entry.reading} ${cat.senses.size} senses: ${cat.senses.map { it.definitionTags.joinToString(" ") }}")
+            if (cat.entry.expression != "猫" || cat.entry.reading != "ねこ") failures += "at(猫): ${cat.entry.expression}/${cat.entry.reading}"
+            val catSenses = cat.senses.filter { !it.isFormsRow }.map { app.shiori.overlay.glossaryPlainLines(it.glossaryJson).first() }
+            if (catSenses.size < 4) failures += "at(猫): only ${catSenses.size} senses"
+            else if (!(catSenses[0].startsWith("cat") && catSenses[1] == "shamisen" && catSenses[2] == "geisha" && catSenses[3] == "wheelbarrow"))
+                failures += "at(猫): senses out of order: $catSenses"
+            if (!cat.senses.last().isFormsRow) failures += "at(猫): forms row is not last"
+            val taberu = lookup.at("食べる", 0).first { it.entry.dictionary.startsWith("JMdict") }.senses.filter { !it.isFormsRow }
+                .map { app.shiori.overlay.glossaryPlainLines(it.glossaryJson).first() }
+            say("REAL-SEARCH at(食べる): $taberu")
+            if (taberu.size < 2 || taberu[0] != "to eat" || !taberu[1].startsWith("to live on")) failures += "at(食べる): $taberu"
+            val inflected = lookup.at("食べた", 0).first { it.entry.dictionary.startsWith("JMdict") }
+            if (inflected.matched != "食べた" || inflected.senses.size < 2) failures += "at(食べた): ${inflected.matched} ${inflected.senses.size}"
             assertTrue(failures.joinToString("; "), failures.isEmpty())
         } finally {
             db.close()

@@ -92,30 +92,39 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
         val orders by lazy { tagOrders() }
         for (chunk in texts.distinct().chunked(MAX_PARAMS / 2)) {
             val marks = chunk.joinToString(",") { "?" }
-            val args = (chunk + chunk).toTypedArray()
-            db.rawQuery(
-                "SELECT t.expression, t.reading, t.rules, t.score, t.glossary, t.sequence, t.dictionary, t.def_tags, " +
-                    "d.position FROM terms t JOIN dicts d ON d.title = t.dictionary " +
-                    "WHERE d.enabled = 1 AND (t.expression IN ($marks) OR t.reading IN ($marks)) " +
-                    "ORDER BY d.position, t.score DESC, t.rowid",
-                args,
-            ).use { c ->
-                while (c.moveToNext()) {
-                    out += TermEntry(
-                        expression = c.getString(0),
-                        reading = c.getString(1),
-                        rules = c.getString(2).split(' ').filter { it.isNotEmpty() }.toSet(),
-                        score = c.getInt(3),
-                        glossaryJson = c.getString(4),
-                        sequence = c.getInt(5),
-                        dictionary = c.getString(6),
-                        definitionTags = c.getString(7).split(' ').filter { it.isNotEmpty() }.let { names ->
-                            val dict = c.getString(6)
-                            names.distinct().sortedWith(compareBy({ orders[dict to it] ?: 0 }, { it }))
-                        },
-                        dictionaryIndex = c.getInt(8),
-                    )
-                }
+            out += queryTerms("(t.expression IN ($marks) OR t.reading IN ($marks))", (chunk + chunk).toTypedArray()) { orders }
+        }
+        return out
+    }
+
+    /** Every row (all senses and the `forms` row of a per-sense dictionary) for exactly this headword and reading. */
+    fun termsOf(expression: String, reading: String): List<TermEntry> =
+        queryTerms("t.expression = ? AND t.reading = ?", arrayOf(expression, reading)) { tagOrders() }
+
+    private fun queryTerms(where: String, args: Array<String>, orders: () -> Map<Pair<String, String>, Int>): List<TermEntry> {
+        val out = ArrayList<TermEntry>()
+        val tagOrder by lazy(orders)
+        db.rawQuery(
+            "SELECT t.expression, t.reading, t.rules, t.score, t.glossary, t.sequence, t.dictionary, t.def_tags, " +
+                "d.position FROM terms t JOIN dicts d ON d.title = t.dictionary " +
+                "WHERE d.enabled = 1 AND $where ORDER BY d.position, t.score DESC, t.rowid",
+            args,
+        ).use { c ->
+            while (c.moveToNext()) {
+                out += TermEntry(
+                    expression = c.getString(0),
+                    reading = c.getString(1),
+                    rules = c.getString(2).split(' ').filter { it.isNotEmpty() }.toSet(),
+                    score = c.getInt(3),
+                    glossaryJson = c.getString(4),
+                    sequence = c.getInt(5),
+                    dictionary = c.getString(6),
+                    definitionTags = c.getString(7).split(' ').filter { it.isNotEmpty() }.let { names ->
+                        val dict = c.getString(6)
+                        names.distinct().sortedWith(compareBy({ tagOrder[dict to it] ?: 0 }, { it }))
+                    },
+                    dictionaryIndex = c.getInt(8),
+                )
             }
         }
         return out

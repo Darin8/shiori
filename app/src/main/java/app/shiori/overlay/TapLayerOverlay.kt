@@ -264,7 +264,14 @@ class TapLayerOverlay(
         // The card changes height when stepping between entries; keep it on screen.
         view.addOnLayoutChangeListener { v, _, t, _, b, _, ot, _, ob ->
             if (b - t != ob - ot && popupHost === host) {
-                val p = place(v.width, v.height).pos
+                val placed = place(v.width, v.height)
+                // Stepping to a taller entry: shrink it into the band again (once it fits, maxHeight is null).
+                val band = placed.maxHeight
+                if (band != null && limiter != null && v.height > band) {
+                    // Not from inside the layout pass: a requestLayout there is dropped and the card stays stale.
+                    v.post { if (popupHost === host) limiter.limitHeight(band) }
+                }
+                val p = placed.pos
                 if (p.left != lp.x || p.top != lp.y) {
                     lp.x = p.left
                     lp.y = p.top
