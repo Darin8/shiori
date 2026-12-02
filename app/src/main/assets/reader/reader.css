@@ -1,0 +1,66 @@
+/* Shiori reader. Dark is the Sumi palette of the app; light is warm paper. */
+:root {
+  --bg: #15171C; --text: #E9ECF2; --meta: #8A93A3; --panel: #1B1E25; --row: #22262F;
+  --outline: #343A46; --accent: #8DB8FF; --on-accent: #0E1420; --ruby: #9AA3B2;
+  --hl: rgba(141, 184, 255, 0.32);
+  --font-size: 22px; --line: 1.85;
+  --serif: "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP", "Hiragino Mincho ProN", serif;
+  --sans: "Noto Sans CJK JP", "Noto Sans JP", "Hiragino Sans", sans-serif;
+  --pad-block: 28px; --pad-inline: 36px;
+}
+body.light {
+  --bg: #F5F0E6; --text: #1E1A16; --meta: #6B6258; --panel: #FBF8F2; --row: #EFE8DA;
+  --outline: #D9D0C0; --accent: #B8432F; --on-accent: #FBF8F2; --ruby: #5A5148;
+  --hl: rgba(184, 67, 47, 0.22);
+}
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+
+#viewport { position: fixed; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: none; overflow-anchor: none; }
+#viewport::-webkit-scrollbar { display: none; }
+#content { font-family: var(--serif); font-size: var(--font-size); line-height: var(--line);
+  padding: var(--pad-block) var(--pad-inline); box-sizing: border-box; text-align: justify;
+  font-kerning: normal; hanging-punctuation: allow-end; line-break: strict; }
+body.sans #content { font-family: var(--sans); }
+
+/* Vertical: the content is one viewport tall and grows leftward; the viewport scrolls horizontally. */
+body.vertical #viewport { writing-mode: vertical-rl; }
+body.vertical #content { writing-mode: vertical-rl; text-orientation: mixed; padding: var(--pad-inline) var(--pad-block); }
+body.horizontal #content { writing-mode: horizontal-tb; max-width: 46em; margin: 0 auto; }
+
+#content p, #content div { margin: 0; }
+#content p + p { text-indent: 1em; }
+#content h1, #content h2, #content h3, #content h4 { font-size: 1.25em; line-height: 1.6; margin-block: 1em; font-weight: 600; }
+#content img, #content svg { max-width: 100%; max-height: calc(100vh - 2 * var(--pad-inline)); object-fit: contain; }
+body.vertical #content img, body.vertical #content svg { max-height: calc(100vh - 2 * var(--pad-inline)); max-width: calc(100vw - 2 * var(--pad-block)); }
+#content rt { font-size: 0.5em; color: var(--ruby); }
+#content a { color: inherit; text-decoration: none; }
+#content .tcy, #content .tate-chu-yoko { text-combine-upright: all; }
+#content .chapter-gap { display: block; block-size: 3em; }
+::highlight(shiori-lookup) { background-color: var(--hl); }
+
+.bar { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 4px;
+  background: var(--panel); border-color: var(--outline); border-style: solid; border-width: 0;
+  font-family: var(--sans); color: var(--text); padding: 6px 10px; z-index: 10; }
+#topbar { top: 0; border-bottom-width: 1px; padding-top: max(6px, env(safe-area-inset-top)); }
+#bottombar { bottom: 0; border-top-width: 1px; justify-content: space-between; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+.bar button { background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 9px;
+  min-width: 40px; height: 40px; font: 15px var(--sans); padding: 0 8px; flex: none; }
+@media (max-width: 480px) { .bar button { min-width: 34px; padding: 0 4px; font-size: 14px; } #topbar { gap: 0; padding-inline: 4px; } }
+.bar button:focus-visible, #toc button:focus-visible { outline: none; border: 2px solid var(--accent); }
+.bar button:active { background: var(--row); }
+#back { font-size: 26px; line-height: 1; }
+#titles { flex: 1; min-width: 0; padding: 0 6px; }
+#book-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chapter-title { font-size: 12px; color: var(--meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#progress { font: 13px var(--sans); color: var(--meta); }
+.hidden { display: none !important; }
+
+#toc { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 20; display: flex; justify-content: center; align-items: center; }
+#toc-list { background: var(--panel); border: 1px solid var(--outline); border-radius: 14px; width: min(520px, 92vw);
+  max-height: 80vh; overflow: auto; padding: 8px; box-sizing: border-box; font-family: var(--sans); }
+#toc button { display: block; width: 100%; text-align: start; background: transparent; color: var(--text);
+  border: 1px solid transparent; border-radius: 9px; padding: 10px 12px; font: 15px var(--sans); }
+#toc button.current { background: var(--row); }
+#message { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--panel); color: var(--text);
+  border: 1px solid var(--outline); border-radius: 10px; padding: 8px 14px; font: 13px var(--sans); z-index: 30; }
