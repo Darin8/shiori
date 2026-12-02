@@ -137,10 +137,10 @@ class OverlayTapUi(
      * Off unless an engine is set up; re-tapping the same block hits the translation cache.
      */
     private fun translate(p: EntryPopup, lines: List<OcrLine>, lineIndex: Int, frameWidth: Int) {
-        val settings = app.translationSettings
-        if (!settings.showInPopup || settings.engines().isEmpty()) return
-        p.setTranslation(LineTranslation.Pending)
+        if (!app.translationSettings.showInPopup) return
         scope.launch(Dispatchers.IO) {
+            if (!app.canTranslate()) return@launch
+            main.post { if (popup === p) p.setTranslation(LineTranslation.Pending) }
             val shown = try {
                 val block = TextBlocks.around(lines, lineIndex, frameWidth)
                 LineTranslation.Done(app.translateText(block.text).text)

@@ -10,3 +10,6 @@ local.properties
 # Local working notes, never uploaded
 docs/project-facts.md
 docs/superpowers/
+
+# CMake working dirs (native modules)
+.cxx/

@@ -281,10 +281,10 @@ class ReaderActivity : Activity() {
     }
 
     private fun translate(p: EntryPopup, sentence: String) {
-        val settings = app.translationSettings
-        if (!settings.showInPopup || settings.engines().isEmpty() || sentence.isEmpty()) return
-        p.setTranslation(LineTranslation.Pending)
+        if (!app.translationSettings.showInPopup || sentence.isEmpty()) return
         scope.launch(Dispatchers.IO) {
+            if (!app.canTranslate()) return@launch
+            main.post { if (popup === p) p.setTranslation(LineTranslation.Pending) }
             val shown = try {
                 LineTranslation.Done(app.translateText(sentence).text)
             } catch (e: kotlinx.coroutines.CancellationException) {

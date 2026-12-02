@@ -11,6 +11,7 @@
 | ッツ Ebook Reader (github.com/ttu-ttu/ebook-reader, commit e7ec1d2) | `format-style-sheet.ts` and `css-parser/` bundled unchanged as `app/src/main/assets/reader/ttu-css.js`; reader typography rules, defaults, chapter wrappers and auto-bookmark behaviour copied into `assets/reader/` | BSD-3-Clause (notice in `ttu-css.js`) |
 | balanced-match 3.0.1 | Bundled in `ttu-css.js` (dependency of the ttsu CSS parser) | MIT |
 | PlayTranslate (github.com/dominostars/playtranslate, commit 8129740) | `ocr/core/FlowGraphStrategy.kt` and `CharClassCoverage.kt` ported to `layout/` with their tests; `translationlog/ContextRing.kt` and the reading-order join adapted in `translate/ContextRing.kt` and `layout/TextBlocks.kt` | GPL-3.0 |
+| PlayTranslate :bergamot module and slimt fork (github.com/dominostars/slimt, branch playtranslate-android) | `bergamot/` (JNI + CMake, package `com.playtranslate.bergamot` kept for the JNI names); `translation/bergamot/BergamotTranslator.kt` copied and `BergamotModelManager.kt` adapted into `translate/bergamot/` | GPL-3.0 (PlayTranslate); slimt GPL-2.0-or-later, with parts under Apache-2.0 and MPL-2.0 (see its COPYRIGHT) |
 
 Model files and SHA-256:
 
