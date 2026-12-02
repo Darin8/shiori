@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="reader.css">
+</head>
+<body class="dark">
+<div id="viewport"><div id="content"></div></div>
+<div id="topbar" class="bar hidden">
+  <button id="back" aria-label="Back to library">‹</button>
+  <div id="titles"><div id="book-title"></div><div id="chapter-title"></div></div>
+  <button id="toc-btn" aria-label="Contents">目次</button>
+  <button id="smaller" aria-label="Smaller text">A−</button>
+  <button id="larger" aria-label="Larger text">A+</button>
+  <button id="direction" aria-label="Text direction">横</button>
+  <button id="font" aria-label="Font">ゴ</button>
+  <button id="theme" aria-label="Theme">◐</button>
+</div>
+<div id="bottombar" class="bar hidden">
+  <button id="prev-ch" aria-label="Previous chapter">前章</button>
+  <div id="progress"></div>
+  <button id="next-ch" aria-label="Next chapter">次章</button>
+</div>
+<div id="toc" class="hidden" role="dialog" aria-label="Contents"><div id="toc-list"></div></div>
+<div id="message" class="hidden"></div>
+<script src="reader.js"></script>
+</body>
+</html>

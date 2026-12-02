@@ -12,6 +12,14 @@
 
 ## Features
 
+### Books
+
+- An EPUB reader built in (Read tab): vertical or horizontal text, furigana, mincho or gothic, dark or light, adjustable size, contents and saved progress.
+- Tap a word for the same dictionary popup as in games, with Anki export (sentence plus a picture of the page) and a translation of the sentence you tapped in.
+- Turn pages with swipes, the D-pad, shoulder buttons or volume keys. Y (or Menu) opens the toolbar.
+
+### Games
+
 - Reads the text on screen while you play. The game is never paused or covered by a screenshot.
 - Tap a word for its reading, meanings and frequency, with deinflection (食べなかった finds 食べる).
 - One tap adds a card to AnkiDroid with the sentence and the game frame as the picture.

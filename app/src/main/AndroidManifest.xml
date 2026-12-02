@@ -38,6 +38,10 @@
         <activity
             android:name=".RegionActivity"
             android:exported="false" />
+        <activity
+            android:name=".book.ReaderActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

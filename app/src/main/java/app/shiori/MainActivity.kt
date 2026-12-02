@@ -49,6 +49,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.shiori.anki.AnkiExporter
+import app.shiori.book.LibraryPanel
+import app.shiori.book.ReaderActivity
 import app.shiori.capture.CaptureService
 import app.shiori.capture.FrameFiles
 import app.shiori.capture.frameAvailable
@@ -104,6 +106,10 @@ class MainActivity : ComponentActivity() {
     /** Bumped to make the dictionary panel reload (on resume). */
     private var dictReload by mutableIntStateOf(0)
     private var editingTranslation by mutableStateOf(false)
+    /** "play" (game OCR setup) or "read" (book shelf). Remembered across launches. */
+    private var mode by mutableStateOf("play")
+    /** Bumped on resume so the shelf picks up reading progress. */
+    private var shelfReload by mutableIntStateOf(0)
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> runOnUiThread { refresh() } }
 
@@ -119,6 +125,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Sumi.INK))
+        mode = prefs.getString(PREF_MODE, null) ?: "play"
         setContent { SumiTheme { ui?.let { SetupScreen(it) } } }
         val notificationsGranted =
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -137,6 +144,7 @@ class MainActivity : ComponentActivity() {
         refreshDictionaries()
         refreshSavedFrames()
         dictReload++
+        shelfReload++
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         refresh()
         if (pendingConsent || intent.getBooleanExtra(EXTRA_REQUEST_CONSENT, false)) {
@@ -221,37 +229,54 @@ class MainActivity : ComponentActivity() {
                 .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout)),
         ) {
             val wide = maxWidth >= 600.dp && maxWidth > maxHeight
-            val title: @Composable () -> Unit = {
-                Text("Shiori", style = SumiC.style(22.sp, weight = FontWeight.SemiBold), modifier = Modifier.padding(bottom = if (wide) 8.dp else 12.dp))
+            val reading = mode == "read"
+            val header: @Composable () -> Unit = {
+                Row(Modifier.fillMaxWidth().padding(bottom = if (wide) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Shiori", style = SumiC.style(22.sp, weight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                    SumiSegmented(listOf("Play", "Read"), if (reading) 1 else 0) { i ->
+                        mode = if (i == 1) "read" else "play"
+                        prefs.edit().putString(PREF_MODE, mode).apply()
+                    }
+                }
+            }
+            val dictionaries: @Composable (Modifier, Boolean) -> Unit = { m, scrollable ->
+                DictionaryPanel(
+                    db = { app.dictionaryDb },
+                    modifier = m,
+                    scrollable = scrollable,
+                    reloadKey = dictReload,
+                    onChanged = { refreshDictionaries() },
+                )
+            }
+            val shelf: @Composable (Modifier) -> Unit = { m ->
+                LibraryPanel(library = { app.library }, modifier = m, reloadKey = shelfReload) { ReaderActivity.open(this@MainActivity, it.id) }
             }
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp)) {
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        title()
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Settings(s) }
-                        SessionButton(s, Modifier.padding(top = 12.dp).height(52.dp))
+                    Column(Modifier.weight(if (reading) 1.4f else 1f).fillMaxHeight()) {
+                        header()
+                        if (reading) {
+                            shelf(Modifier.weight(1f).fillMaxWidth())
+                        } else {
+                            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Settings(s) }
+                            SessionButton(s, Modifier.padding(top = 12.dp).height(52.dp))
+                        }
                     }
                     Spacer(Modifier.width(14.dp))
-                    DictionaryPanel(
-                        db = { app.dictionaryDb },
-                        modifier = Modifier.weight(1.2f).fillMaxHeight(),
-                        scrollable = true,
-                        reloadKey = dictReload,
-                        onChanged = { refreshDictionaries() },
-                    )
+                    dictionaries(Modifier.weight(if (reading) 1f else 1.2f).fillMaxHeight(), true)
+                }
+            } else if (reading) {
+                // The shelf scrolls itself; dictionaries are managed on the Play tab on narrow screens.
+                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
+                    header()
+                    shelf(Modifier.weight(1f).fillMaxWidth())
                 }
             } else {
                 Column(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 20.dp)) {
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                        title()
+                        header()
                         Settings(s)
-                        DictionaryPanel(
-                            db = { app.dictionaryDb },
-                            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
-                            scrollable = false,
-                            reloadKey = dictReload,
-                            onChanged = { refreshDictionaries() },
-                        )
+                        dictionaries(Modifier.fillMaxWidth().padding(top = 20.dp), false)
                     }
                     SessionButton(s, Modifier.padding(top = 12.dp).height(56.dp))
                 }
@@ -417,6 +442,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
+        const val PREF_MODE = "main.mode"
     }
 }
 

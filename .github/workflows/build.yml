@@ -14,7 +14,18 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Reader tests (Chromium)
+        run: |
+          sudo apt-get install -y -q fonts-noto-cjk
+          npm install --no-save --prefix tools/reader-test playwright@1.63.0
+          npx --prefix tools/reader-test playwright install --with-deps chromium
+          python3 tools/reader-test/make-book.py build/reader-book
+          NODE_PATH=tools/reader-test/node_modules node tools/reader-test/run.js app/src/main/assets build/reader-book app/build/reader-shots
       - name: Unit tests
+        if: always()
         run: ./gradlew :app:testDebugUnitTest
       - name: Assemble debug APK
         if: always()
@@ -27,3 +38,4 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/reports/tests/
             app/build/popup/
+            app/build/reader-shots/

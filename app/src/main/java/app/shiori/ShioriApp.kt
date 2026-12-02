@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import app.shiori.anki.AnkiExporter
+import app.shiori.book.Library
 import app.shiori.capture.CapturedFrame
 import app.shiori.dict.Deinflector
 import app.shiori.dict.DictionaryDb
@@ -26,6 +27,7 @@ class ShioriApp : Application() {
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
     val ocr by lazy { defaultOcrEngine(this) }
     val exporter by lazy { AnkiExporter(this) }
+    val library by lazy { Library(java.io.File(filesDir, "books")) }
 
     val prefs: SharedPreferences by lazy { getSharedPreferences(HotkeyService.PREFS, Context.MODE_PRIVATE) }
 
