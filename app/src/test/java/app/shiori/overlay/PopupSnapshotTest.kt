@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.shiori.dict.Frequency
 import app.shiori.dict.LookupResult
 import app.shiori.dict.TermEntry
+import app.shiori.ui.Sumi
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -119,9 +120,9 @@ class PopupSnapshotTest {
         val paint = android.graphics.Paint().apply { color = Color.WHITE; textSize = 30f; isAntiAlias = true }
         c.drawRect(text.left - 20, text.top - 10, text.right + 20, text.bottom + 10, android.graphics.Paint().apply { color = Color.argb(150, 0, 0, 0) })
         for (l in lines) c.drawText("こんにちは、今日はいい天気ですね。 これはテストです。", l.left, l.bottom - 8, paint)
-        drawWordHighlight(c, android.graphics.RectF(word.left, word.top, word.right, word.bottom), d)
+        drawWordHighlight(c, android.graphics.RectF(word.left, word.top, word.right, word.bottom), d, Sumi.DARK.primary)
         val card = Box(pl.pos.left + 8 * d, pl.pos.top + 8 * d, pl.pos.left + root.measuredWidth - 8 * d, pl.pos.top + root.measuredHeight - 8 * d)
-        leaderLine(card, word, 14f * d)?.let { drawLeader(c, it, d) }
+        leaderLine(card, word, 14f * d)?.let { drawLeader(c, it, d, Sumi.DARK.primary) }
         c.save(); c.translate(pl.pos.left.toFloat(), pl.pos.top.toFloat()); root.draw(c); c.restore()
         val dir = File(System.getProperty("popup.out") ?: "build/popup")
         dir.mkdirs()

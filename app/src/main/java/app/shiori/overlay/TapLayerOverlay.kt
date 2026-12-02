@@ -45,6 +45,7 @@ class TapLayerOverlay(
         /** Popup leader line in screen pixels (null when no popup). */
         var leader: Leader? = null
         private val dp = context.resources.displayMetrics.density
+        private val palette = Sumi.palette(context)
         override fun onDraw(c: Canvas) {
             val loc = IntArray(2)
             getLocationOnScreen(loc)
@@ -56,9 +57,9 @@ class TapLayerOverlay(
                     boxes.minOf { it.left }, boxes.minOf { it.top },
                     boxes.maxOf { it.right }, boxes.maxOf { it.bottom },
                 )
-                drawWordHighlight(c, union, dp)
+                drawWordHighlight(c, union, dp, palette.primary)
             }
-            leader?.let { drawLeader(c, Leader(it.x1 - loc[0], it.y1 - loc[1], it.x2 - loc[0], it.y2 - loc[1]), dp) }
+            leader?.let { drawLeader(c, Leader(it.x1 - loc[0], it.y1 - loc[1], it.x2 - loc[0], it.y2 - loc[1]), dp, palette.primary) }
         }
     }
 
@@ -327,12 +328,10 @@ class TapLayerOverlay(
     }
 }
 
-private const val ACCENT_R = 0x8D
-private const val ACCENT_G = 0xB8
-private const val ACCENT_B = 0xFF
-
-private fun accentPaint(style: Paint.Style, alpha: Int, width: Float = 0f) = Paint().apply {
-    color = Color.argb(alpha, ACCENT_R, ACCENT_G, ACCENT_B); this.style = style; strokeWidth = width; isAntiAlias = true
+/** [primary] (a palette's primary role) at [alpha] 0..255. */
+private fun accentPaint(primary: Int, style: Paint.Style, alpha: Int, width: Float = 0f) = Paint().apply {
+    color = Color.argb(alpha, Color.red(primary), Color.green(primary), Color.blue(primary))
+    this.style = style; strokeWidth = width; isAntiAlias = true
 }
 
 /**
@@ -340,22 +339,22 @@ private fun accentPaint(style: Paint.Style, alpha: Int, width: Float = 0f) = Pai
  * accent stroke inside its edge and a faint two-ring outer glow. Static, no animation. Padding and the +2dp right
  * shift are tuned on device (detector char boxes sit left of the glyphs).
  */
-internal fun drawWordHighlight(c: Canvas, word: RectF, dp: Float) {
+internal fun drawWordHighlight(c: Canvas, word: RectF, dp: Float, primary: Int) {
     val rect = RectF(word)
     rect.inset(-3 * dp, -2 * dp)
     rect.offset(2 * dp, 0f)
     for ((grow, alpha) in listOf(5f to 14, 2.5f to 30)) {
         val g = RectF(rect).apply { inset(-grow * dp, -grow * dp) }
-        c.drawRoundRect(g, (6 + grow) * dp, (6 + grow) * dp, accentPaint(Paint.Style.STROKE, alpha, 2.5f * dp))
+        c.drawRoundRect(g, (6 + grow) * dp, (6 + grow) * dp, accentPaint(primary, Paint.Style.STROKE, alpha, 2.5f * dp))
     }
-    c.drawRoundRect(rect, 6 * dp, 6 * dp, accentPaint(Paint.Style.FILL, 36))
+    c.drawRoundRect(rect, 6 * dp, 6 * dp, accentPaint(primary, Paint.Style.FILL, 36))
     rect.inset(dp, dp)
-    c.drawRoundRect(rect, 5 * dp, 5 * dp, accentPaint(Paint.Style.STROKE, 255, 2 * dp))
+    c.drawRoundRect(rect, 5 * dp, 5 * dp, accentPaint(primary, Paint.Style.STROKE, 255, 2 * dp))
 }
 
 /** Leader from the card to the word: accent line ending in a small filled dot (same +2dp shift as the highlight). */
-internal fun drawLeader(c: Canvas, l: Leader, dp: Float) {
+internal fun drawLeader(c: Canvas, l: Leader, dp: Float, primary: Int) {
     val dx = 2 * dp
-    c.drawLine(l.x1 + dx, l.y1, l.x2 + dx, l.y2, accentPaint(Paint.Style.STROKE, 255, 2 * dp))
-    c.drawCircle(l.x2 + dx, l.y2, 3.5f * dp, accentPaint(Paint.Style.FILL, 255))
+    c.drawLine(l.x1 + dx, l.y1, l.x2 + dx, l.y2, accentPaint(primary, Paint.Style.STROKE, 255, 2 * dp))
+    c.drawCircle(l.x2 + dx, l.y2, 3.5f * dp, accentPaint(primary, Paint.Style.FILL, 255))
 }

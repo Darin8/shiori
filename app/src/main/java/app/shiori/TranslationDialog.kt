@@ -10,10 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,8 +88,8 @@ fun TranslationDialog(
             Modifier
                 .padding(24.dp)
                 .widthIn(max = 520.dp)
-                .background(SumiC.panel, RoundedCornerShape(14.dp))
-                .border(1.dp, SumiC.outline, RoundedCornerShape(14.dp))
+                .background(SumiC.panel, MaterialTheme.shapes.extraLarge)
+                .border(1.dp, SumiC.outline, MaterialTheme.shapes.extraLarge)
                 .verticalScroll(rememberScrollState())
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

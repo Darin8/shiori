@@ -12,9 +12,12 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.util.TypedValue
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.TextView
 import app.shiori.capture.FrameFiles
 import app.shiori.hotkey.HotkeyService
 import app.shiori.ocr.Box
@@ -26,6 +29,7 @@ import app.shiori.overlay.removeRegion
 import app.shiori.overlay.resizeBox
 import app.shiori.overlay.serializeRegions
 import app.shiori.ui.Sumi
+import app.shiori.ui.SumiPalette
 import java.io.File
 
 /**
@@ -36,7 +40,7 @@ import java.io.File
 class RegionActivity : Activity() {
     private companion object { const val HANDLE_RADIUS_DP = 22f } // 44dp touch target per handle
 
-    private class DragView(context: Context, val bmp: Bitmap, initial: List<Box>) : View(context) {
+    private class DragView(context: Context, val pal: SumiPalette, val bmp: Bitmap, initial: List<Box>) : View(context) {
         var regions: List<Box> = initial // frame pixels
         var selected: Int? = null
         var onSelection: (() -> Unit)? = null
@@ -49,19 +53,19 @@ class RegionActivity : Activity() {
         private var hit: RegionHit? = null
         private var orig: Box? = null
         private val d = resources.displayMetrics.density
-        private val fill = Paint().apply { color = Color.argb(30, 0xE9, 0xEC, 0xF2) }
-        private val fillSel = Paint().apply { color = Color.argb(64, 0x8D, 0xB8, 0xFF) }
+        private val fill = Paint().apply { color = pal.withAlpha(pal.onSurface, 0.12f) }
+        private val fillSel = Paint().apply { color = pal.withAlpha(pal.primary, 0.25f) }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Sumi.SECONDARY; style = Paint.Style.STROKE; strokeWidth = 2 * d
+            color = pal.onSurfaceVariant; style = Paint.Style.STROKE; strokeWidth = 2 * d
         }
-        private val strokeSel = Paint(stroke).apply { color = Sumi.ACCENT; strokeWidth = 4 * d }
-        private val strokeNew = Paint(stroke).apply { color = Sumi.ACCENT }
-        private val handleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Sumi.INK }
+        private val strokeSel = Paint(stroke).apply { color = pal.primary; strokeWidth = 4 * d }
+        private val strokeNew = Paint(stroke).apply { color = pal.primary }
+        private val handleBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.surface }
         private val handleRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Sumi.ACCENT; style = Paint.Style.STROKE; strokeWidth = 2 * d
+            color = pal.primary; style = Paint.Style.STROKE; strokeWidth = 2 * d
         }
 
-        init { setBackgroundColor(Sumi.INK) }
+        init { setBackgroundColor(pal.surface) }
 
         private fun scale() = minOf(width.toFloat() / bmp.width, height.toFloat() / bmp.height)
 
@@ -151,7 +155,8 @@ class RegionActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.setBackgroundDrawable(ColorDrawable(Sumi.INK))
+        val pal = Sumi.palette(this)
+        window.setBackgroundDrawable(ColorDrawable(pal.surface))
         val prefs = getSharedPreferences(HotkeyService.PREFS, Context.MODE_PRIVATE)
         // The in-memory frame wins; otherwise the newest saved PNG of the last saved package.
         val mem = (application as ShioriApp).latestFrame
@@ -160,12 +165,13 @@ class RegionActivity : Activity() {
             FrameFiles.newest(File(getExternalFilesDir(null), "frames"))?.let { BitmapFactory.decodeFile(it.path) }
         if (pkg == null || bmp == null) { finish(); return }
         val key = "region:$pkg"
-        val drag = DragView(this, bmp, parseRegions(prefs.getString(key, null)))
+        val drag = DragView(this, pal, bmp, parseRegions(prefs.getString(key, null)))
         val dp = { v: Int -> Math.round(Sumi.dp(this, v.toFloat())) }
 
-        val delete = Sumi.button(this, "Delete", Sumi.Style.OUTLINED, heightDp = 48) { drag.deleteSelected() }
-        val clear = Sumi.button(this, "Clear", Sumi.Style.OUTLINED, heightDp = 48) { drag.clearAll() }
-        val save = Sumi.button(this, "Save", Sumi.Style.FILLED, heightDp = 48) {
+        val delete = Sumi.button(this, pal, "Delete", Sumi.Style.OUTLINED, danger = true, padDp = 8) { drag.deleteSelected() }
+        val clear = Sumi.button(this, pal, "Clear", Sumi.Style.OUTLINED, padDp = 8) { drag.clearAll() }
+        val cancel = Sumi.button(this, pal, "Cancel", Sumi.Style.TEXT, padDp = 8) { finish() }
+        val save = Sumi.button(this, pal, "Save", Sumi.Style.FILLED, padDp = 8) {
             if (drag.regions.isEmpty()) prefs.edit().remove(key).apply()
             else prefs.edit().putString(key, serializeRegions(drag.regions)).apply()
             finish()
@@ -175,7 +181,6 @@ class RegionActivity : Activity() {
             val on = drag.selected != null
             delete.alpha = if (on) 1f else 0.4f
             delete.isEnabled = on
-            delete.setTextColor(if (on) Sumi.ACCENT else Sumi.TEXT)
             val any = drag.regions.isNotEmpty()
             clear.alpha = if (any) 1f else 0.4f
             clear.isEnabled = any
@@ -183,22 +188,40 @@ class RegionActivity : Activity() {
         drag.onSelection = refresh
         refresh()
 
+        val barPadBottom = dp(10)
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Sumi.PANEL)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(pal.surfaceContainerLow)
+            setPadding(dp(12), dp(10), dp(12), barPadBottom)
         }
         fun lp(first: Boolean) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             .apply { if (!first) leftMargin = dp(8) }
-        bar.addView(delete, lp(true))
+        bar.addView(cancel, lp(true))
+        bar.addView(delete, lp(false))
         bar.addView(clear, lp(false))
         bar.addView(save, lp(false))
-        setContentView(LinearLayout(this).apply {
+        val hint = TextView(this).apply {
+            text = "Drag to draw a box around the text Shiori should read. Tap a box to select it."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(pal.onSurfaceVariant)
+            typeface = Sumi.font(this@RegionActivity, 400)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Sumi.INK)
+            setBackgroundColor(pal.surface)
+            addView(hint)
             addView(drag, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(bar)
-        })
+        }
+        // Edge to edge: the background fills behind the bars; the hint and buttons stay clear of bars and cutout.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(i.left, i.top, i.right, 0)
+            bar.setPadding(dp(12), dp(10), dp(12), barPadBottom + i.bottom)
+            WindowInsets.CONSUMED
+        }
+        setContentView(root)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

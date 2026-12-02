@@ -1,11 +1,17 @@
 /*
  * Shiori reader. Book typography follows ッツ Ebook Reader (ttsu, BSD-3-Clause; see ttu-css.js for the licence):
  * the book's own stylesheets apply, cleaned and scoped by ttsu's formatter, with ttsu's reader rules over them and
- * its defaults (20px, line height 1.65, no forced justification or indent). Colours are Shiori's (Sumi dark, paper light).
+ * its defaults (20px, line height 1.65, no forced justification or indent). Colours are Shiori's Sumi roles (dark and light), shared with the app (ui/Sumi.kt).
  */
 :root {
-  --bg: #15171C; --text: #E9ECF2; --meta: #8A93A3; --panel: #1B1E25; --row: #22262F;
-  --outline: #343A46; --accent: #8DB8FF; --on-accent: #0E1420;
+  /* Colour roles: the same values as Sumi.DARK (:root) and Sumi.LIGHT (body.light) in ui/Sumi.kt; TokensTest checks them. */
+  --surface: #15171C; --on-surface: #E9ECF2; --on-surface-variant: #9AA3B2;
+  --surface-container-low: #1B1E25; --surface-container: #1F232B; --surface-container-high: #22262F;
+  --surface-container-highest: #2A2F39;
+  --outline: #6B7383; --outline-variant: #343A46;
+  --primary: #8DB8FF; --on-primary: #0E1420; --primary-container: #2C3A55; --on-primary-container: #D6E3FF;
+  --secondary-container: #2E3542; --on-secondary-container: #D8E0EE;
+  --inverse-surface: #E9ECF2; --inverse-on-surface: #2A2E36; --scrim: #000000;
   --hl: rgba(141, 184, 255, 0.32);
   --serif-stack: "Noto Serif CJK JP", "Noto Serif JP", "Source Han Serif JP", serif;
   --sans-stack: "Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP", sans-serif;
@@ -15,13 +21,19 @@
   --font-size: 20px; --line: 1.65; --margin: 28px;
 }
 body.light {
-  --bg: #F5F0E6; --text: #1E1A16; --meta: #6B6258; --panel: #FBF8F2; --row: #EFE8DA;
-  --outline: #D9D0C0; --accent: #B8432F; --on-accent: #FBF8F2; --hl: rgba(184, 67, 47, 0.22);
+  --surface: #F8F9FC; --on-surface: #1A1C21; --on-surface-variant: #444955;
+  --surface-container-low: #F2F4F8; --surface-container: #ECEEF3; --surface-container-high: #E6E8EE;
+  --surface-container-highest: #E0E3E9;
+  --outline: #747987; --outline-variant: #C4C7D0;
+  --primary: #2F5DA8; --on-primary: #FFFFFF; --primary-container: #D8E4FF; --on-primary-container: #0F2A5C;
+  --secondary-container: #DAE2F5; --on-secondary-container: #131C2B;
+  --inverse-surface: #2E3036; --inverse-on-surface: #EFF0F6; --scrim: #000000;
+  --hl: rgba(47, 93, 168, 0.22);
 }
 /* Gothic: both of ttsu's font groups become sans. */
 body.sans { --font-family-serif: var(--sans-stack); }
 
-html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--surface); color: var(--on-surface);
   -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 
 #viewport { position: fixed; inset: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: none; overflow-anchor: none; }
@@ -30,7 +42,7 @@ body.vertical #viewport { writing-mode: vertical-rl; }
 
 /* ttsu .book-content */
 #content { font-family: var(--font-family-serif); font-size: var(--font-size); line-height: var(--line);
-  color: var(--text); box-sizing: border-box; padding: var(--margin); }
+  color: var(--on-surface); box-sizing: border-box; padding: var(--margin); }
 body.vertical #content { writing-mode: vertical-rl; text-orientation: mixed; }
 body.horizontal #content { writing-mode: horizontal-tb; max-width: 46em; margin: 0 auto; }
 /* The book decides direction per document in ttsu only through the reader setting; its wrappers follow ours. */
@@ -50,51 +62,51 @@ body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-
 ::highlight(shiori-lookup) { background-color: var(--hl); }
 ::highlight(shiori-pick) { background-color: var(--hl); }
 
-#content .ttu-chapter-error::before { content: attr(data-note); font: 13px var(--sans-stack); color: var(--meta); }
+#content .ttu-chapter-error::before { content: attr(data-note); font: 13px var(--sans-stack); color: var(--on-surface-variant); }
 
 /* ttsu's character counter: explored / total (percent), bottom right, over the text and under the bars and sheets. */
-#counter { position: fixed; z-index: 5; pointer-events: none; font: 12px var(--sans-stack); color: var(--meta);
-  font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg);
+#counter { position: fixed; z-index: 5; pointer-events: none; font: 12px var(--sans-stack); color: var(--on-surface-variant);
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface);
   right: max(10px, env(safe-area-inset-right)); bottom: max(4px, env(safe-area-inset-bottom)); }
 
 /* Pick mode: a small bar above the character counter. */
 #pickbar { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
-  max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--panel); border: 1px solid var(--outline); border-radius: 12px;
-  padding: 4px 6px 4px 14px; font-family: var(--sans-stack); color: var(--text);
+  max-width: calc(100vw - 16px); box-sizing: border-box; background: var(--surface-container-high); border: 1px solid var(--outline-variant); border-radius: 12px;
+  padding: 4px 6px 4px 14px; font-family: var(--sans-stack); color: var(--on-surface);
   bottom: calc(max(4px, env(safe-area-inset-bottom)) + 26px); }
-#pick-count { font-size: 13px; color: var(--meta); min-width: 76px; white-space: nowrap; }
+#pick-count { font-size: 13px; color: var(--on-surface-variant); min-width: 76px; white-space: nowrap; }
 #pickbar button { height: 36px; border-color: var(--outline); }
 #pick-close { min-width: 36px; padding: 0 8px; border-color: transparent; }
 
 /* Chrome around the page */
 .bar { position: fixed; left: 0; right: 0; display: flex; align-items: center; gap: 4px;
-  background: var(--panel); border-color: var(--outline); border-style: solid; border-width: 0;
-  font-family: var(--sans-stack); color: var(--text); padding: 6px 10px; z-index: 10; }
+  background: var(--surface-container-low); border-color: var(--outline-variant); border-style: solid; border-width: 0;
+  font-family: var(--sans-stack); color: var(--on-surface); padding: 6px 10px; z-index: 10; }
 #topbar { top: 0; border-bottom-width: 1px; padding-top: max(6px, env(safe-area-inset-top)); }
 #bottombar { bottom: 0; border-top-width: 1px; justify-content: space-between; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
-button { background: transparent; color: var(--text); border: 1px solid transparent; border-radius: 9px;
+button { background: transparent; color: var(--on-surface); border: 1px solid transparent; border-radius: 9999px;
   min-width: 44px; height: 40px; font: 15px var(--sans-stack); padding: 0 10px; flex: none; }
-button:focus-visible { outline: none; border: 2px solid var(--accent); }
-button:active { background: var(--row); }
+button:focus-visible { outline: none; border: 2px solid var(--primary); }
+button:active { background: var(--surface-container-high); }
 button:disabled { opacity: 0.35; }
 #back { font-size: 26px; line-height: 1; }
-#bookmark-btn.set { color: var(--accent); }
+#bookmark-btn.set { color: var(--primary); }
 #titles { flex: 1; min-width: 0; padding: 0 6px; }
 #book-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#chapter-title { font-size: 12px; color: var(--meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#progress { font: 13px var(--sans-stack); color: var(--meta); }
+#chapter-title { font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#progress { font: 13px var(--sans-stack); color: var(--on-surface-variant); }
 .hidden { display: none !important; }
 
-.sheet { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 20; display: flex; justify-content: center; align-items: center; }
-.panel { background: var(--panel); border: 1px solid var(--outline); border-radius: 14px; width: min(520px, 92vw);
-  max-height: 80vh; overflow: auto; padding: 8px; box-sizing: border-box; font-family: var(--sans-stack); color: var(--text); }
-#toc-list button { display: block; width: 100%; text-align: start; padding: 10px 12px; height: auto; }
-#toc-list button.current { background: var(--row); }
+.sheet { position: fixed; inset: 0; background: color-mix(in srgb, var(--scrim) 45%, transparent); z-index: 20; display: flex; justify-content: center; align-items: center; }
+.panel { background: var(--surface-container-high); border: 1px solid var(--outline-variant); border-radius: 28px; width: min(520px, 92vw);
+  max-height: 80vh; overflow: auto; padding: 8px; box-sizing: border-box; font-family: var(--sans-stack); color: var(--on-surface); }
+#toc-list button { display: block; width: 100%; text-align: start; padding: 10px 12px; height: auto; border-radius: 8px; }
+#toc-list button.current { background: var(--secondary-container); color: var(--on-secondary-container); }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 8px; font-size: 15px; }
-.row + .row { border-top: 1px solid var(--outline); }
+.row + .row { border-top: 1px solid var(--outline-variant); }
 .ctl { display: flex; align-items: center; gap: 4px; }
 .ctl output { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .ctl button { border-color: var(--outline); }
-.seg button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
-#message { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--panel); color: var(--text);
-  border: 1px solid var(--outline); border-radius: 10px; padding: 8px 14px; font: 13px var(--sans-stack); z-index: 30; }
+.seg button.on { background: var(--secondary-container); color: var(--on-secondary-container); border-color: var(--secondary-container); font-weight: 500; }
+#message { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); background: var(--inverse-surface); color: var(--inverse-on-surface);
+  border: 1px solid transparent; border-radius: 8px; padding: 8px 14px; font: 13px var(--sans-stack); z-index: 30; }

@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -93,7 +93,7 @@ fun DictionaryPanel(
 
     Column(
         modifier
-            .background(SumiC.panel, RoundedCornerShape(14.dp))
+            .background(SumiC.panel, MaterialTheme.shapes.medium)
             .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp),
     ) {
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -146,7 +146,7 @@ private fun DictionaryRow(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .background(SumiC.row, RoundedCornerShape(12.dp))
+            .background(SumiC.row, MaterialTheme.shapes.medium)
             .padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -160,14 +160,14 @@ private fun DictionaryRow(
             )
             val meta = dictMeta(d.revision)
             if (meta.isNotEmpty()) {
-                Text(meta, style = SumiC.style(10.5.sp, if (d.enabled) SumiC.meta else DISABLED_META), maxLines = 1)
+                Text(meta, style = SumiC.style(10.5.sp, SumiC.meta), maxLines = 1)
             }
         }
         IconText("▲", "Move up", index > 0 && !busy) { onMove(-1) }
         IconText("▼", "Move down", index < count - 1 && !busy) { onMove(1) }
         Spacer(Modifier.width(2.dp))
         if (armed) {
-            SumiButton("Delete?", style = SumiStyle.ACCENT_OUTLINE, visible = 32.dp, fontSize = 13.sp, padding = 6.dp, onClick = onDelete)
+            SumiButton("Delete?", style = SumiStyle.OUTLINED, danger = true, visible = 32.dp, fontSize = 13.sp, padding = 8.dp, onClick = onDelete)
         } else {
             IconText("✕", "Delete", !busy, size = 13, color = SumiC.secondary, onClick = onDelete)
         }
@@ -175,11 +175,11 @@ private fun DictionaryRow(
 }
 
 @Composable
-private fun IconText(glyph: String, desc: String, enabled: Boolean, size: Int = 11, color: Color = SumiC.faint, onClick: () -> Unit) {
+private fun IconText(glyph: String, desc: String, enabled: Boolean, size: Int = 11, color: Color = SumiC.secondary, onClick: () -> Unit) {
     SumiButton(
         glyph,
-        modifier = Modifier.width(40.dp).semantics { contentDescription = desc },
-        style = SumiStyle.GHOST,
+        modifier = Modifier.width(48.dp).semantics { contentDescription = desc },
+        style = SumiStyle.TEXT,
         enabled = enabled,
         visible = 32.dp,
         fontSize = size.sp,
@@ -188,8 +188,6 @@ private fun IconText(glyph: String, desc: String, enabled: Boolean, size: Int = 
         onClick = onClick,
     )
 }
-
-private val DISABLED_META = Color(0xFF7A8292)
 
 /** Short second line for a dictionary row: "Terms, 2025.02.11.0" becomes "Terms 2025-02-11"; never cut mid-word. */
 internal fun dictMeta(revision: String?): String {
