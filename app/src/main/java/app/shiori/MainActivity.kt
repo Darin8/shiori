@@ -260,7 +260,7 @@ class MainActivity : ComponentActivity() {
         if (editingTranslation) {
             TranslationDialog(
                 initial = s.translation,
-                translate = { line -> withContext(Dispatchers.IO) { app.translateLine(line).text } },
+                translate = { line -> withContext(Dispatchers.IO) { app.translateText(line).text } },
                 onSave = { it.save(prefs) },
                 onDismiss = { editingTranslation = false },
             )

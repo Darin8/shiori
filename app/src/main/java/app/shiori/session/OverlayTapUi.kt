@@ -12,6 +12,7 @@ import app.shiori.ShioriApp
 import app.shiori.anki.AnkiTarget
 import app.shiori.anki.CardInput
 import app.shiori.dict.LookupResult
+import app.shiori.layout.TextBlocks
 import app.shiori.ocr.OcrLine
 import app.shiori.overlay.AddState
 import app.shiori.overlay.EntryPopup
@@ -100,6 +101,7 @@ class OverlayTapUi(
     private fun onTap(lines: List<OcrLine>, hit: Hit) {
         val line = lines.getOrNull(hit.lineIndex) ?: return
         val seq = ++tapSeq
+        val frameWidth = frame?.width ?: 0
         scope.launch(Dispatchers.Default) {
             val results = try { app.lookup.at(line.text, hit.charIndex) } catch (e: Exception) {
                 Log.e(TAG, "lookup failed", e); emptyList()
@@ -107,13 +109,13 @@ class OverlayTapUi(
             main.post {
                 if (seq != tapSeq || frame == null) return@post
                 if (results.isEmpty()) { clearSelection(); return@post }
-                showEntry(line, hit, results, previous = lines.subList(0, hit.lineIndex).map { it.text })
+                showEntry(line, hit, results, lines, frameWidth)
             }
         }
     }
 
     /** Shows the popup at once with Add disabled; the AnkiDroid check fills in the state afterwards. */
-    private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, previous: List<String>) {
+    private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, lines: List<OcrLine>, frameWidth: Int) {
         lateinit var p: EntryPopup
         p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) })
         p.onClose = { clearSelection() }
@@ -126,20 +128,22 @@ class OverlayTapUi(
         overlay.highlight(hit, results[0].matched.length)
         overlay.showPopup(p.view, near(line, hit.charIndex, results[0].matched.length)) { clearSelection() }
         check(p, results[0])
-        translate(p, line, previous)
+        translate(p, lines, hit.lineIndex, frameWidth)
     }
 
     /**
-     * Translates the tapped line (earlier lines on screen go along as context) and shows it under the entry.
-     * Off unless an engine is set up; repeated taps on the same line hit the translation cache.
+     * Translates the text block the tapped line belongs to (the whole dialogue box or bubble, grouped the way
+     * PlayTranslate does it; see [TextBlocks]) and shows it under the entry. Recent translations go along as context.
+     * Off unless an engine is set up; re-tapping the same block hits the translation cache.
      */
-    private fun translate(p: EntryPopup, line: OcrLine, previous: List<String>) {
+    private fun translate(p: EntryPopup, lines: List<OcrLine>, lineIndex: Int, frameWidth: Int) {
         val settings = app.translationSettings
         if (!settings.showInPopup || settings.engines().isEmpty()) return
         p.setTranslation(LineTranslation.Pending)
         scope.launch(Dispatchers.IO) {
             val shown = try {
-                LineTranslation.Done(app.translateLine(line.text, previous).text)
+                val block = TextBlocks.around(lines, lineIndex, frameWidth)
+                LineTranslation.Done(app.translateText(block.text).text)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

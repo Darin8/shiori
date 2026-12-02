@@ -133,7 +133,11 @@ class CaptureService : Service() {
         projection?.stop(); projection = null
         state = CaptureState.NoConsent
         if (instance === this) instance = null
-        if (wasRunning) listener?.onSessionStopped()
+        if (wasRunning) {
+            // Translation context belongs to one play session.
+            (application as? app.shiori.ShioriApp)?.contextRing?.clear()
+            listener?.onSessionStopped()
+        }
     }
 
     override fun onDestroy() {
