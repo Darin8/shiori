@@ -1,0 +1,1193 @@
+{
+ "comment": "Top 8 results of jisho.org public API https://jisho.org/api/v1/search/words?keyword=<q> (japanese[0].word or reading, and reading), fetched 2026-12-02 as ground truth for ranking tests.",
+ "queries": {
+  "to fly": [
+   {
+    "word": "飛ぶ",
+    "reading": "とぶ"
+   },
+   {
+    "word": "飛ばす",
+    "reading": "とばす"
+   },
+   {
+    "word": "飛行",
+    "reading": "ひこう"
+   },
+   {
+    "word": "掲げる",
+    "reading": "かかげる"
+   },
+   {
+    "word": "翔る",
+    "reading": "かける"
+   },
+   {
+    "word": "舞う",
+    "reading": "まう"
+   },
+   {
+    "word": "上げる",
+    "reading": "あげる"
+   },
+   {
+    "word": "翻る",
+    "reading": "ひるがえる"
+   }
+  ],
+  "fly": [
+   {
+    "word": "飛ぶ",
+    "reading": "とぶ"
+   },
+   {
+    "word": "飛球",
+    "reading": "ひきゅう"
+   },
+   {
+    "word": "蠅",
+    "reading": "はえ"
+   },
+   {
+    "word": "飛ばす",
+    "reading": "とばす"
+   },
+   {
+    "word": "飛行",
+    "reading": "ひこう"
+   },
+   {
+    "word": "掲げる",
+    "reading": "かかげる"
+   },
+   {
+    "word": "社会の窓",
+    "reading": "しゃかいのまど"
+   },
+   {
+    "word": "上げる",
+    "reading": "あげる"
+   }
+  ],
+  "eat": [
+   {
+    "word": "食べる",
+    "reading": "たべる"
+   },
+   {
+    "word": "食う",
+    "reading": "くう"
+   },
+   {
+    "word": "召し上がる",
+    "reading": "めしあがる"
+   },
+   {
+    "word": "食事",
+    "reading": "しょくじ"
+   },
+   {
+    "word": "頂く",
+    "reading": "いただく"
+   },
+   {
+    "word": "召す",
+    "reading": "めす"
+   },
+   {
+    "word": "食する",
+    "reading": "しょくする"
+   },
+   {
+    "word": "喫する",
+    "reading": "きっする"
+   }
+  ],
+  "to eat": [
+   {
+    "word": "食べる",
+    "reading": "たべる"
+   },
+   {
+    "word": "召し上がる",
+    "reading": "めしあがる"
+   },
+   {
+    "word": "食う",
+    "reading": "くう"
+   },
+   {
+    "word": "喫する",
+    "reading": "きっする"
+   },
+   {
+    "word": "食事",
+    "reading": "しょくじ"
+   },
+   {
+    "word": "食らう",
+    "reading": "くらう"
+   },
+   {
+    "word": "頂く",
+    "reading": "いただく"
+   },
+   {
+    "word": "食する",
+    "reading": "しょくする"
+   }
+  ],
+  "cat": [
+   {
+    "word": "猫",
+    "reading": "ねこ"
+   },
+   {
+    "word": "家猫",
+    "reading": "いえねこ"
+   },
+   {
+    "word": "黒猫",
+    "reading": "くろねこ"
+   },
+   {
+    "word": "愛猫",
+    "reading": "あいびょう"
+   },
+   {
+    "word": "弱虫",
+    "reading": "よわむし"
+   },
+   {
+    "word": "猫",
+    "reading": "ねこま"
+   },
+   {
+    "word": "キャット",
+    "reading": "キャット"
+   },
+   {
+    "word": "唐猫",
+    "reading": "からねこ"
+   }
+  ],
+  "dog": [
+   {
+    "word": "トックリ形",
+    "reading": "とっくりけい"
+   },
+   {
+    "word": "犬の顔",
+    "reading": "いぬのかお"
+   },
+   {
+    "word": "犬",
+    "reading": "いぬ"
+   },
+   {
+    "word": "盲導犬",
+    "reading": "もうどうけん"
+   },
+   {
+    "word": "猟犬",
+    "reading": "りょうけん"
+   },
+   {
+    "word": "愛犬",
+    "reading": "あいけん"
+   },
+   {
+    "word": "戌",
+    "reading": "いぬ"
+   },
+   {
+    "word": "ワン子",
+    "reading": "ワンこ"
+   }
+  ],
+  "water": [
+   {
+    "word": "水分",
+    "reading": "すいぶん"
+   },
+   {
+    "word": "水",
+    "reading": "みず"
+   },
+   {
+    "word": "水道",
+    "reading": "すいどう"
+   },
+   {
+    "word": "水蒸気",
+    "reading": "すいじょうき"
+   },
+   {
+    "word": "淡水",
+    "reading": "たんすい"
+   },
+   {
+    "word": "お水",
+    "reading": "おみず"
+   },
+   {
+    "word": "断水",
+    "reading": "だんすい"
+   },
+   {
+    "word": "増水",
+    "reading": "ぞうすい"
+   }
+  ],
+  "name": [
+   {
+    "word": "無礼",
+    "reading": "ぶれい"
+   },
+   {
+    "word": "縵面",
+    "reading": "なめ"
+   },
+   {
+    "word": "嘗め",
+    "reading": "なめ"
+   },
+   {
+    "word": "無礼",
+    "reading": "なめ"
+   },
+   {
+    "word": "滑らか",
+    "reading": "なめらか"
+   },
+   {
+    "word": "舐める",
+    "reading": "なめる"
+   },
+   {
+    "word": "蛞蝓魚",
+    "reading": "なめくじうお"
+   },
+   {
+    "word": "滑子",
+    "reading": "なめこ"
+   }
+  ],
+  "run": [
+   {
+    "word": "走る",
+    "reading": "はしる"
+   },
+   {
+    "word": "競走",
+    "reading": "きょうそう"
+   },
+   {
+    "word": "流れる",
+    "reading": "ながれる"
+   },
+   {
+    "word": "滲む",
+    "reading": "にじむ"
+   },
+   {
+    "word": "運転",
+    "reading": "うんてん"
+   },
+   {
+    "word": "実行",
+    "reading": "じっこう"
+   },
+   {
+    "word": "営む",
+    "reading": "いとなむ"
+   },
+   {
+    "word": "駆ける",
+    "reading": "かける"
+   }
+  ],
+  "to run": [
+   {
+    "word": "走る",
+    "reading": "はしる"
+   },
+   {
+    "word": "駆ける",
+    "reading": "かける"
+   },
+   {
+    "word": "流れる",
+    "reading": "ながれる"
+   },
+   {
+    "word": "営む",
+    "reading": "いとなむ"
+   },
+   {
+    "word": "滲む",
+    "reading": "にじむ"
+   },
+   {
+    "word": "流す",
+    "reading": "ながす"
+   },
+   {
+    "word": "動く",
+    "reading": "うごく"
+   },
+   {
+    "word": "通じる",
+    "reading": "つうじる"
+   }
+  ],
+  "see": [
+   {
+    "word": "所為",
+    "reading": "せい"
+   },
+   {
+    "word": "セーター",
+    "reading": "セーター"
+   },
+   {
+    "word": "せえへん",
+    "reading": "せえへん"
+   },
+   {
+    "word": "せえの",
+    "reading": "せえの"
+   }
+  ],
+  "to see": [
+   {
+    "word": "見る",
+    "reading": "みる"
+   },
+   {
+    "word": "ご覧になる",
+    "reading": "ごらんになる"
+   },
+   {
+    "word": "会う",
+    "reading": "あう"
+   },
+   {
+    "word": "分かる",
+    "reading": "わかる"
+   },
+   {
+    "word": "見受ける",
+    "reading": "みうける"
+   },
+   {
+    "word": "望む",
+    "reading": "のぞむ"
+   },
+   {
+    "word": "目にする",
+    "reading": "めにする"
+   },
+   {
+    "word": "見てもらう",
+    "reading": "みてもらう"
+   }
+  ],
+  "look": [
+   {
+    "word": "観",
+    "reading": "かん"
+   },
+   {
+    "word": "一見",
+    "reading": "いっけん"
+   },
+   {
+    "word": "目つき",
+    "reading": "めつき"
+   },
+   {
+    "word": "表情",
+    "reading": "ひょうじょう"
+   },
+   {
+    "word": "向く",
+    "reading": "むく"
+   },
+   {
+    "word": "一覧",
+    "reading": "いちらん"
+   },
+   {
+    "word": "目",
+    "reading": "め"
+   },
+   {
+    "word": "一目",
+    "reading": "ひとめ"
+   }
+  ],
+  "big": [
+   {
+    "word": "大きな",
+    "reading": "おおきな"
+   },
+   {
+    "word": "大きい",
+    "reading": "おおきい"
+   },
+   {
+    "word": "大幅",
+    "reading": "おおはば"
+   },
+   {
+    "word": "大いなる",
+    "reading": "おおいなる"
+   },
+   {
+    "word": "でかい",
+    "reading": "でかい"
+   },
+   {
+    "word": "大",
+    "reading": "だい"
+   },
+   {
+    "word": "ビッグ",
+    "reading": "ビッグ"
+   },
+   {
+    "word": "大",
+    "reading": "おお"
+   }
+  ],
+  "small": [
+   {
+    "word": "小さい",
+    "reading": "ちいさい"
+   },
+   {
+    "word": "小さな",
+    "reading": "ちいさな"
+   },
+   {
+    "word": "細かい",
+    "reading": "こまかい"
+   },
+   {
+    "word": "少ない",
+    "reading": "すくない"
+   },
+   {
+    "word": "狭い",
+    "reading": "せまい"
+   },
+   {
+    "word": "細か",
+    "reading": "こまか"
+   },
+   {
+    "word": "細やか",
+    "reading": "ささやか"
+   },
+   {
+    "word": "僅か",
+    "reading": "わずか"
+   }
+  ],
+  "house": [
+   {
+    "word": "家",
+    "reading": "いえ"
+   },
+   {
+    "word": "家屋",
+    "reading": "かおく"
+   },
+   {
+    "word": "宅",
+    "reading": "たく"
+   },
+   {
+    "word": "住まい",
+    "reading": "すまい"
+   },
+   {
+    "word": "邸宅",
+    "reading": "ていたく"
+   },
+   {
+    "word": "人家",
+    "reading": "じんか"
+   },
+   {
+    "word": "宿",
+    "reading": "やど"
+   },
+   {
+    "word": "参議院",
+    "reading": "さんぎいん"
+   }
+  ],
+  "rain": [
+   {
+    "word": "ライン",
+    "reading": "ライン"
+   },
+   {
+    "word": "ＬＩＮＥ",
+    "reading": "ライン"
+   },
+   {
+    "word": "ライン川",
+    "reading": "ラインがわ"
+   },
+   {
+    "word": "ラインアップ",
+    "reading": "ラインアップ"
+   },
+   {
+    "word": "ラインアウト",
+    "reading": "ラインアウト"
+   },
+   {
+    "word": "ラインダンス",
+    "reading": "ラインダンス"
+   },
+   {
+    "word": "ラインストーン",
+    "reading": "ラインストーン"
+   },
+   {
+    "word": "ライン同盟",
+    "reading": "ラインどうめい"
+   }
+  ],
+  "book": [
+   {
+    "word": "本",
+    "reading": "ほん"
+   },
+   {
+    "word": "書物",
+    "reading": "しょもつ"
+   },
+   {
+    "word": "書籍",
+    "reading": "しょせき"
+   },
+   {
+    "word": "著書",
+    "reading": "ちょしょ"
+   },
+   {
+    "word": "著作",
+    "reading": "ちょさく"
+   },
+   {
+    "word": "図鑑",
+    "reading": "ずかん"
+   },
+   {
+    "word": "冊子",
+    "reading": "さっし"
+   },
+   {
+    "word": "書",
+    "reading": "しょ"
+   }
+  ],
+  "read": [
+   {
+    "word": "読む",
+    "reading": "よむ"
+   },
+   {
+    "word": "読み上げる",
+    "reading": "よみあげる"
+   },
+   {
+    "word": "見透かす",
+    "reading": "みすかす"
+   },
+   {
+    "word": "読み込む",
+    "reading": "よみこむ"
+   },
+   {
+    "word": "講ずる",
+    "reading": "こうずる"
+   },
+   {
+    "word": "紐解く",
+    "reading": "ひもとく"
+   },
+   {
+    "word": "読みにくい",
+    "reading": "よみにくい"
+   },
+   {
+    "word": "読み取る",
+    "reading": "よみとる"
+   }
+  ],
+  "write": [
+   {
+    "word": "書く",
+    "reading": "かく"
+   },
+   {
+    "word": "著す",
+    "reading": "あらわす"
+   },
+   {
+    "word": "書き下ろす",
+    "reading": "かきおろす"
+   },
+   {
+    "word": "記す",
+    "reading": "しるす"
+   },
+   {
+    "word": "書き取る",
+    "reading": "かきとる"
+   },
+   {
+    "word": "詠む",
+    "reading": "よむ"
+   },
+   {
+    "word": "書き送る",
+    "reading": "かきおくる"
+   },
+   {
+    "word": "書き立てる",
+    "reading": "かきたてる"
+   }
+  ],
+  "school": [
+   {
+    "word": "学校",
+    "reading": "がっこう"
+   },
+   {
+    "word": "学部",
+    "reading": "がくぶ"
+   },
+   {
+    "word": "小学校",
+    "reading": "しょうがっこう"
+   },
+   {
+    "word": "スクール",
+    "reading": "スクール"
+   },
+   {
+    "word": "中学校",
+    "reading": "ちゅうがっこう"
+   },
+   {
+    "word": "群",
+    "reading": "ぐん"
+   },
+   {
+    "word": "校",
+    "reading": "こう"
+   },
+   {
+    "word": "高等学校",
+    "reading": "こうとうがっこう"
+   }
+  ],
+  "teacher": [
+   {
+    "word": "先生",
+    "reading": "せんせい"
+   },
+   {
+    "word": "教員",
+    "reading": "きょういん"
+   },
+   {
+    "word": "教師",
+    "reading": "きょうし"
+   },
+   {
+    "word": "恩師",
+    "reading": "おんし"
+   },
+   {
+    "word": "教官",
+    "reading": "きょうかん"
+   },
+   {
+    "word": "師",
+    "reading": "し"
+   },
+   {
+    "word": "教育者",
+    "reading": "きょういくしゃ"
+   },
+   {
+    "word": "校長",
+    "reading": "こうちょう"
+   }
+  ],
+  "friend": [
+   {
+    "word": "友達",
+    "reading": "ともだち"
+   },
+   {
+    "word": "友人",
+    "reading": "ゆうじん"
+   },
+   {
+    "word": "味方",
+    "reading": "みかた"
+   },
+   {
+    "word": "友",
+    "reading": "とも"
+   },
+   {
+    "word": "知人",
+    "reading": "ちじん"
+   },
+   {
+    "word": "交友",
+    "reading": "こうゆう"
+   },
+   {
+    "word": "仲間",
+    "reading": "なかま"
+   },
+   {
+    "word": "親友",
+    "reading": "しんゆう"
+   }
+  ],
+  "beautiful": [
+   {
+    "word": "美しい",
+    "reading": "うつくしい"
+   },
+   {
+    "word": "綺麗",
+    "reading": "きれい"
+   },
+   {
+    "word": "素敵",
+    "reading": "すてき"
+   },
+   {
+    "word": "美美しい",
+    "reading": "びびしい"
+   },
+   {
+    "word": "見事",
+    "reading": "みごと"
+   },
+   {
+    "word": "赤い",
+    "reading": "あかい"
+   },
+   {
+    "word": "美人",
+    "reading": "びじん"
+   },
+   {
+    "word": "風光明媚",
+    "reading": "ふうこうめいび"
+   }
+  ],
+  "happy": [
+   {
+    "word": "嬉しい",
+    "reading": "うれしい"
+   },
+   {
+    "word": "目出度い",
+    "reading": "めでたい"
+   },
+   {
+    "word": "楽しい",
+    "reading": "たのしい"
+   },
+   {
+    "word": "楽しげ",
+    "reading": "たのしげ"
+   },
+   {
+    "word": "円満",
+    "reading": "えんまん"
+   },
+   {
+    "word": "お目出度い",
+    "reading": "おめでたい"
+   },
+   {
+    "word": "愉快",
+    "reading": "ゆかい"
+   },
+   {
+    "word": "釈然",
+    "reading": "しゃくぜん"
+   }
+  ],
+  "time": [
+   {
+    "word": "血眼",
+    "reading": "ちまなこ"
+   },
+   {
+    "word": "地名",
+    "reading": "ちめい"
+   },
+   {
+    "word": "致命的",
+    "reading": "ちめいてき"
+   },
+   {
+    "word": "致命傷",
+    "reading": "ちめいしょう"
+   },
+   {
+    "word": "知名",
+    "reading": "ちめい"
+   },
+   {
+    "word": "致命",
+    "reading": "ちめい"
+   },
+   {
+    "word": "地名辞典",
+    "reading": "ちめいじてん"
+   },
+   {
+    "word": "知名度",
+    "reading": "ちめいど"
+   }
+  ],
+  "money": [
+   {
+    "word": "お金",
+    "reading": "おかね"
+   },
+   {
+    "word": "貨幣",
+    "reading": "かへい"
+   },
+   {
+    "word": "金銭",
+    "reading": "きんせん"
+   },
+   {
+    "word": "金",
+    "reading": "かね"
+   },
+   {
+    "word": "マネー",
+    "reading": "マネー"
+   },
+   {
+    "word": "現金",
+    "reading": "げんきん"
+   },
+   {
+    "word": "小遣い",
+    "reading": "こづかい"
+   },
+   {
+    "word": "送金",
+    "reading": "そうきん"
+   }
+  ],
+  "red": [
+   {
+    "word": "赤",
+    "reading": "あか"
+   },
+   {
+    "word": "赤い",
+    "reading": "あかい"
+   },
+   {
+    "word": "赤色",
+    "reading": "あかいろ"
+   },
+   {
+    "word": "赤字",
+    "reading": "あかじ"
+   },
+   {
+    "word": "真っ赤",
+    "reading": "まっか"
+   },
+   {
+    "word": "丹紅",
+    "reading": "たんこう"
+   },
+   {
+    "word": "紅色",
+    "reading": "べにいろ"
+   },
+   {
+    "word": "夕焼け",
+    "reading": "ゆうやけ"
+   }
+  ],
+  "to go": [
+   {
+    "word": "行く",
+    "reading": "いく"
+   },
+   {
+    "word": "参る",
+    "reading": "まいる"
+   },
+   {
+    "word": "通る",
+    "reading": "とおる"
+   },
+   {
+    "word": "いらっしゃる",
+    "reading": "いらっしゃる"
+   },
+   {
+    "word": "狂う",
+    "reading": "くるう"
+   },
+   {
+    "word": "運ぶ",
+    "reading": "はこぶ"
+   },
+   {
+    "word": "帰る",
+    "reading": "かえる"
+   },
+   {
+    "word": "動く",
+    "reading": "うごく"
+   }
+  ],
+  "to sleep": [
+   {
+    "word": "眠る",
+    "reading": "ねむる"
+   },
+   {
+    "word": "寝る",
+    "reading": "ねる"
+   },
+   {
+    "word": "寝込む",
+    "reading": "ねこむ"
+   },
+   {
+    "word": "御寝る",
+    "reading": "およる"
+   },
+   {
+    "word": "せぶる",
+    "reading": "せぶる"
+   },
+   {
+    "word": "瞑す",
+    "reading": "めいす"
+   },
+   {
+    "word": "夢を結ぶ",
+    "reading": "ゆめをむすぶ"
+   },
+   {
+    "word": "寝ぬ",
+    "reading": "いぬ"
+   }
+  ],
+  "kanji": [
+   {
+    "word": "漢字",
+    "reading": "かんじ"
+   },
+   {
+    "word": "感じ",
+    "reading": "かんじ"
+   },
+   {
+    "word": "幹事",
+    "reading": "かんじ"
+   },
+   {
+    "word": "監事",
+    "reading": "かんじ"
+   },
+   {
+    "word": "寛治",
+    "reading": "かんじ"
+   },
+   {
+    "word": "官事",
+    "reading": "かんじ"
+   },
+   {
+    "word": "冠辞",
+    "reading": "かんじ"
+   },
+   {
+    "word": "莞爾",
+    "reading": "かんじ"
+   }
+  ],
+  "neko": [
+   {
+    "word": "猫",
+    "reading": "ねこ"
+   },
+   {
+    "word": "猫背",
+    "reading": "ねこぜ"
+   },
+   {
+    "word": "寝転ぶ",
+    "reading": "ねころぶ"
+   },
+   {
+    "word": "猫舌",
+    "reading": "ねこじた"
+   },
+   {
+    "word": "寝込む",
+    "reading": "ねこむ"
+   },
+   {
+    "word": "猫の手も借りたい",
+    "reading": "ねこのてもかりたい"
+   },
+   {
+    "word": "根こそぎ",
+    "reading": "ねこそぎ"
+   },
+   {
+    "word": "猫の額",
+    "reading": "ねこのひたい"
+   }
+  ],
+  "taberu": [
+   {
+    "word": "食べる",
+    "reading": "たべる"
+   },
+   {
+    "word": "食べるラー油",
+    "reading": "たべるラーゆ"
+   },
+   {
+    "word": "タベルソニン-16-ヒドロキシラーゼ",
+    "reading": null
+   }
+  ],
+  "hashi": [
+   {
+    "word": "橋",
+    "reading": "はし"
+   },
+   {
+    "word": "箸",
+    "reading": "はし"
+   },
+   {
+    "word": "端",
+    "reading": "はし"
+   },
+   {
+    "word": "嘴",
+    "reading": "くちばし"
+   },
+   {
+    "word": "波斯",
+    "reading": "はし"
+   },
+   {
+    "word": "梯",
+    "reading": "はし"
+   },
+   {
+    "word": "愛し",
+    "reading": "はし"
+   },
+   {
+    "word": "走る",
+    "reading": "はしる"
+   }
+  ],
+  "mizu": [
+   {
+    "word": "水",
+    "reading": "みず"
+   },
+   {
+    "word": "瑞",
+    "reading": "ずい"
+   },
+   {
+    "word": "ミズ",
+    "reading": "ミズ"
+   },
+   {
+    "word": "針孔",
+    "reading": "みず"
+   },
+   {
+    "word": "湖",
+    "reading": "みずうみ"
+   },
+   {
+    "word": "水着",
+    "reading": "みずぎ"
+   },
+   {
+    "word": "水割り",
+    "reading": "みずわり"
+   },
+   {
+    "word": "水色",
+    "reading": "みずいろ"
+   }
+  ],
+  "inu": [
+   {
+    "word": "犬",
+    "reading": "いぬ"
+   },
+   {
+    "word": "戌",
+    "reading": "いぬ"
+   },
+   {
+    "word": "往ぬ",
+    "reading": "いぬ"
+   },
+   {
+    "word": "寝ぬ",
+    "reading": "いぬ"
+   },
+   {
+    "word": "犬小屋",
+    "reading": "いぬごや"
+   },
+   {
+    "word": "犬も食わない",
+    "reading": "いぬもくわない"
+   },
+   {
+    "word": "犬と猿",
+    "reading": "いぬとさる"
+   },
+   {
+    "word": "犬嫌い",
+    "reading": "いぬぎらい"
+   }
+  ]
+ }
+}

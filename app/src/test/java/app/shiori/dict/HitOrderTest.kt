@@ -76,4 +76,26 @@ class HitOrderTest {
         assertEquals(listOf("Godan verb"), posLabels(listOf("v5k-s", "v5u")))
         assertEquals(listOf("weird"), posLabels(listOf("weird")))
     }
+
+    @Test fun commonWordWithWeakerMatchBeatsRareExactButPrimaryMeaningWins() {
+        val rare = rankScore(null, Ranking.LEVEL_PENALTY[1], false, false, commonPoints(null, -200, false))
+        val commonWord = rankScore(null, Ranking.LEVEL_PENALTY[4], false, false, commonPoints(500, 1999800, true))
+        val primary = rankScore(null, 0, true, false, commonPoints(500, 1999800, true))
+        assertEquals(true, commonWord > rare)
+        assertEquals(true, primary > commonWord)
+    }
+
+    @Test fun japanesePrefixNeverBeatsExactEvenWhenCommon() {
+        val exactRare = rankScore(MatchKind.EXACT, null, false, false, 0)
+        val prefixCommon = rankScore(MatchKind.PREFIX, null, false, false, 6)
+        assertEquals(true, exactRare > prefixCommon)
+    }
+
+    @Test fun frequencyBuckets() {
+        assertEquals(6, commonPoints(1000, 0, true))
+        assertEquals(3, commonPoints(50_000, 0, true))
+        assertEquals(2, commonPoints(60_000, 0, true))
+        assertEquals(2, commonPoints(null, 1999800, true))
+        assertEquals(4, commonPoints(null, 1999800, false))
+    }
 }

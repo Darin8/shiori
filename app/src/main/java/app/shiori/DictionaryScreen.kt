@@ -446,6 +446,12 @@ private fun ResultRow(hit: SearchHit, summary: HitSummary?, selected: Boolean, o
                     )
                 }
                 Text(summary?.glosses ?: " ", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (hit.alsoWritten.isNotEmpty()) {
+                    Text(
+                        "Also written " + hit.alsoWritten.joinToString(", "), style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         },
         colors = ListItemDefaults.colors(containerColor = if (selected) scheme.secondaryContainer else Color.Transparent),
