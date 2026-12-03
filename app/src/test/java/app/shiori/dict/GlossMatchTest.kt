@@ -46,4 +46,15 @@ class GlossMatchTest {
         assertEquals("glass", stemWord("glass"))
         assertEquals("bus", stemWord("bus"))
     }
+
+    @Test fun glossLevelsFollowThePositionInTheEntry() {
+        assertEquals(0, glossLevel(MatchKind.EXACT, 1, 0))
+        assertEquals(1, glossLevel(MatchKind.EXACT, 1, 3))
+        assertEquals(2, glossLevel(MatchKind.EXACT, 3, 0))
+        assertEquals(3, glossLevel(MatchKind.EXACT, 4, 0))
+        assertEquals(4, glossLevel(MatchKind.WORD, 1, 0))
+        assertEquals(5, glossLevel(MatchKind.WORD, 2, 0))
+        assertEquals(6, glossLevel(MatchKind.LOOSE, 1, 0))
+        assertEquals(7, glossLevel(MatchKind.PREFIX, 1, 0))
+    }
 }

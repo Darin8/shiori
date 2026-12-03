@@ -15,7 +15,7 @@ data class SearchHit(
     val expression: String,
     val reading: String,
     val dictionary: String,
-    /** Priority of the word: the row score plus the sense number minus one (sense 1's score), higher is more common. */
+    /** Priority of the word: the best spelling's row score plus the sense number minus one (sense 1's score), higher is more common. */
     val base: Int,
     val kind: MatchKind,
     /** Matched as a Japanese word and by a gloss (kanji is 漢字 by reading and by gloss). */
@@ -32,21 +32,86 @@ data class SearchHit(
     val prefixLength: Int = 0,
     val dictionaryIndex: Int = 0,
     val sequence: Int = 0,
+    /** Combined ranking score (higher first), see [Ranking]; 0 when unset. */
+    val rank: Int = 0,
+    /** Other spellings of the same word (at most [Ranking.ALSO_WRITTEN] of them, rare ones left out). */
+    val alsoWritten: List<String> = emptyList(),
 ) {
     val common: Boolean get() = base > COMMON_BASE
 }
 
 /**
- * Ranking: match kind (exact headword/reading/gloss before whole-word before prefix), commonness tier (common,
- * somewhat common, ordinary, rare), matched in both directions, priority, frequency rank, earlier sense, shorter gloss, fewer glosses in the sense, shorter prefix match,
- * then shorter headword and stable tie-breaks.
+ * Weights of the combined ranking score (all integers; a hit's [SearchHit.rank] is their sum, higher is better):
+ *
+ *     rank = max(japanese, english) + COMMON_WEIGHT * commonPoints + (BOTH_WAYS_BONUS if matched both ways)
+ *
+ * english = -LEVEL_PENALTY[glossLevel] - VERB_MISMATCH (a "to x" query matching a gloss that is not a verb gloss)
+ *           + PRIMARY_BONUS (only for level 0 and a word that is common enough: commonPoints >= PRIMARY_MIN_COMMON)
+ * japanese = PRIMARY_BONUS for an exact headword/reading, -DEINFLECTED_PENALTY for a deinflected form, -PREFIX_PENALTY for a prefix
+ *
+ * commonPoints (0..6): the rank in an installed frequency dictionary on a log scale (<=1k 6, <=5k 5, <=20k 4, <=50k 3,
+ * else 2; a word the list lacks counts at most 2); without one the JMdict priority of the best spelling (common 4,
+ * somewhat common 3, ordinary 1, rare 0). The numbers were fitted against jisho.org's top results for the queries in
+ * jisho-ranking.json (random search on the English queries, then rounded): jisho puts the primary meaning first and weighs
+ * commonness heavily, so a common word with a weaker match (3 points of commonness = 9) beats a rare word with a
+ * better one, but a common word whose first gloss is the query gets PRIMARY_BONUS on top. The penalties for prefix and
+ * deinflected matches exceed the largest commonness spread so Japanese queries keep their old kind order.
+ */
+object Ranking {
+    /** Penalty per [glossLevel]: 0 primary, 1 other gloss of sense 1, 2 exact in sense 2-3, 3 exact later, 4/5 whole words in sense 1/later, 6 loose, 7 prefix. */
+    val LEVEL_PENALTY = intArrayOf(0, 1, 5, 6, 7, 8, 12, 50)
+    const val COMMON_WEIGHT = 3
+    const val PRIMARY_BONUS = 6
+    const val PRIMARY_MIN_COMMON = 3
+    const val BOTH_WAYS_BONUS = 10
+    const val VERB_MISMATCH = 8
+    const val DEINFLECTED_PENALTY = 25
+    const val PREFIX_PENALTY = 50
+    const val ALSO_WRITTEN = 3
+    /** Rank limits of the frequency buckets, best first. */
+    val FREQ_BUCKETS = intArrayOf(1_000, 5_000, 20_000, 50_000)
+}
+
+/** 0..6, see [Ranking]. [freq] is the word's best rank in the first frequency dictionary that lists it. */
+internal fun commonPoints(freq: Int?, base: Int, hasFrequencies: Boolean): Int {
+    val jm = when {
+        base > COMMON_BASE -> 4
+        base >= 900_000 -> 3
+        base >= -1_000 -> 1
+        else -> 0
+    }
+    if (!hasFrequencies) return jm
+    if (freq == null) return minOf(jm, 2)
+    val b = Ranking.FREQ_BUCKETS.indexOfFirst { freq <= it }
+    return if (b < 0) 2 else 6 - b
+}
+
+/** The combined score of one word, see [Ranking]. [jpKind] and [enPenalty] are null when that side did not match. */
+internal fun rankScore(jpKind: MatchKind?, enPenalty: Int?, enPrimary: Boolean, bothWays: Boolean, points: Int): Int {
+    val jp = when (jpKind) {
+        null -> null
+        MatchKind.EXACT -> Ranking.PRIMARY_BONUS
+        MatchKind.DEINFLECTED -> -Ranking.DEINFLECTED_PENALTY
+        else -> -Ranking.PREFIX_PENALTY
+    }
+    val en = enPenalty?.let { -it + if (enPrimary && points >= Ranking.PRIMARY_MIN_COMMON) Ranking.PRIMARY_BONUS else 0 }
+    val match = listOfNotNull(jp, en).maxOrNull() ?: -Ranking.PREFIX_PENALTY
+    return match + Ranking.COMMON_WEIGHT * points + if (bothWays) Ranking.BOTH_WAYS_BONUS else 0
+}
+
+/**
+ * Order of the results: the combined [SearchHit.rank] first (see [Ranking]); hits with equal rank, and hits built without
+ * one, fall back to match kind (exact before whole-word before prefix), commonness tier, matched in both directions,
+ * priority, frequency rank, earlier sense, shorter gloss, fewer glosses in the sense, shorter prefix match, then shorter
+ * headword and stable tie-breaks.
  */
 val hitOrder: Comparator<SearchHit> = compareBy<SearchHit>(
+    { -it.rank },
     { it.kind },
     { -commonTier(it.base) },
     { !it.bothWays },
-    { -it.base },
     { it.freq },
+    { -it.base },
     { it.sense },
     { it.glossLength },
     { it.glossCount },
@@ -88,13 +153,17 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
         var enRow: Row? = null
         var enLength = 0
         var enCount = 0
+        /** [Ranking.LEVEL_PENALTY] of the best gloss match (plus the verb mismatch), null before any. */
+        var enPenalty: Int? = null
+        var enPrimary = false
         var base = Int.MIN_VALUE
+        /** The matched row with the lowest rowid: JMdict's first listed spelling when it matched. */
         var anyRow: Row? = null
 
         fun see(r: Row) {
             if (r.base > base) base = r.base
             val a = anyRow
-            if (a == null || r.base > a.base) anyRow = r
+            if (a == null || r.rowId < a.rowId) anyRow = r
         }
 
         fun addJp(r: Row, kind: MatchKind, prefixLen: Int) {
@@ -104,12 +173,15 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
             if (kind == MatchKind.PREFIX && prefixLen < prefixLength) prefixLength = prefixLen
         }
 
-        fun addEn(r: Row, m: GlossMatch, count: Int) {
+        fun addEn(r: Row, m: GlossMatch, count: Int, level: Int, penalty: Int) {
             see(r)
             val old = enRow
-            val better = old == null || m.kind < enKind!! ||
-                (m.kind == enKind && (r.sense < old.sense || (r.sense == old.sense && m.length < enLength)))
-            if (better) { enKind = m.kind; enRow = r; enLength = m.length; enCount = count }
+            val better = old == null || penalty < enPenalty!! ||
+                (penalty == enPenalty && (r.sense < old.sense || (r.sense == old.sense && m.length < enLength)))
+            if (better) {
+                enKind = m.kind; enRow = r; enLength = m.length; enCount = count
+                enPenalty = penalty; enPrimary = level == 0 && penalty == 0
+            }
         }
     }
 
@@ -215,6 +287,8 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
         if (kind == QueryKind.LATIN && englishReady) {
             val words = glossTokens(q, stem = false).filter { w -> w.all { it in 'a'..'z' || it in '0'..'9' } }
             val wanted = glossTokens(q)
+            // "to fly" asks for the verb: glosses that are not "to ..." lines (the noun "fly") rank lower.
+            val verbQuery = q.lowercase().split(Regex("\\s+")).let { it.size > 1 && it[0] == "to" }
             if (words.isNotEmpty() && !words.all { it in STOP_WORDS || it.length < 2 }) {
                 val seen = HashSet<Long>()
                 fun run(match: String, limit: Int) {
@@ -222,8 +296,20 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
                     for (row in ftsRows(match, limit)) {
                         if (!seen.add(row.rowId)) continue
                         val lines = row.gloss.orEmpty().split('\n')
-                        val m = lines.map { matchGlossLine(it, wanted) }.minWithOrNull(compareBy({ it.kind }, { it.length })) ?: continue
-                        group(row).addEn(row, m, lines.size)
+                        var best: GlossMatch? = null
+                        var bestLevel = 0
+                        var bestPenalty = Int.MAX_VALUE
+                        for ((i, line) in lines.withIndex()) {
+                            val m = matchGlossLine(line, wanted)
+                            val level = glossLevel(m.kind, row.sense, i)
+                            val penalty = Ranking.LEVEL_PENALTY[level] +
+                                if (verbQuery && !line.trimStart().lowercase().startsWith("to ")) Ranking.VERB_MISMATCH else 0
+                            if (penalty < bestPenalty || (penalty == bestPenalty && best != null && m.length < best.length)) {
+                                best = m; bestLevel = level; bestPenalty = penalty
+                            }
+                        }
+                        if (best == null) continue
+                        group(row).addEn(row, best, lines.size, bestLevel, bestPenalty)
                     }
                 }
                 run("\"" + words.joinToString(" ") + "\"", 8000)
@@ -235,31 +321,80 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
             }
         }
 
-        // Hits, sorted, then frequency (if any) for the leading ones, sorted again, merged across dictionaries.
-        val hits = groups.values.mapNotNull { g ->
+        // Hits: every group gets a provisional score from what the match itself knows; the leading ones are then completed
+        // with the whole word (its main spelling, other spellings, best priority, frequency) and scored for real.
+        val hasFreq = hasFrequencies()
+        fun hitOf(g: Group, info: WordInfo?): SearchHit? {
             val jp = g.jpKind
             val en = g.enKind
             val kinds = listOfNotNull(jp, en)
-            if (kinds.isEmpty()) return@mapNotNull null
-            val shown = g.jpRows.maxByOrNull { it.base } ?: g.anyRow!!
+            if (kinds.isEmpty()) return null
+            val base = maxOf(g.base, info?.best ?: Int.MIN_VALUE)
+            val shown = g.jpRows.minByOrNull { it.rowId } ?: info?.main ?: g.anyRow!!
             val enRow = if (en != null && (jp == null || en <= jp)) g.enRow else null
-            SearchHit(
-                expression = shown.expression, reading = shown.reading, dictionary = shown.dictionary, base = g.base,
-                kind = kinds.min(),
-                bothWays = jp == MatchKind.EXACT && en != null && en <= MatchKind.WORD,
+            val bothWays = jp == MatchKind.EXACT && en != null && en <= MatchKind.WORD
+            val points = commonPoints(info?.freq, base, hasFreq)
+            return SearchHit(
+                expression = shown.expression, reading = shown.reading, dictionary = shown.dictionary, base = base,
+                kind = kinds.min(), bothWays = bothWays, freq = info?.freq ?: Int.MAX_VALUE,
                 sense = enRow?.sense ?: 0, glossLength = if (enRow != null) g.enLength else 0, glossCount = if (enRow != null) g.enCount else 0,
                 prefixLength = if (g.prefixLength == Int.MAX_VALUE) 0 else g.prefixLength,
                 dictionaryIndex = shown.position, sequence = shown.sequence,
+                rank = rankScore(jp, g.enPenalty, g.enPrimary, bothWays, points),
+                alsoWritten = info?.spellings.orEmpty().filter { it != shown.expression }.take(Ranking.ALSO_WRITTEN),
             )
-        }.sortedWith(hitOrder)
-        val ranked = if (hits.isNotEmpty() && hasFrequencies()) {
-            val head = hits.take(FREQ_HEAD).map { h ->
-                h.copy(freq = dict.frequencies(h.expression, h.reading).minOfOrNull { it.value } ?: Int.MAX_VALUE)
-            }
-            (head + hits.drop(FREQ_HEAD)).sortedWith(hitOrder)
-        } else hits
+        }
+        val provisional = groups.values.mapNotNull { g -> hitOf(g, null)?.let { it to g } }.sortedWith(compareBy(hitOrder) { it.first })
+        val hits = (provisional.take(ENRICH_HEAD).mapNotNull { (_, g) -> hitOf(g, wordInfo(g, hasFreq)).also { check() } } +
+            provisional.drop(ENRICH_HEAD).map { it.first }).sortedWith(hitOrder)
         val seenWords = HashSet<Pair<String, String>>()
-        return ranked.filter { seenWords.add(it.expression to it.reading) }.take(limit)
+        return hits.filter { seenWords.add(it.expression to it.reading) }.take(limit)
+    }
+
+    /** What the whole entry adds to a hit: see [wordInfo]. */
+    private class WordInfo(val main: Row, val spellings: List<String>, val best: Int, val freq: Int?)
+
+    /**
+     * The entry behind a group: its rows are consecutive in the table (one per spelling and sense), so the neighbours of
+     * a matched row by rowid are found without an index. The main spelling is the first listed one (lowest rowid);
+     * spellings marked irregular (score far below) are not offered as "also written". Frequency: the best rank over
+     * the spellings (and kana readings) in the first frequency dictionary that lists the word, honouring readings.
+     */
+    private fun wordInfo(g: Group, hasFreq: Boolean): WordInfo? {
+        val any = g.anyRow ?: return null
+        if (any.sequence == 0) return null
+        val rows = ArrayList<Row>()
+        sqlite.rawQuery(
+            "SELECT $cols FROM terms t JOIN dicts d ON d.title = t.dictionary WHERE t.rowid BETWEEN ? AND ? " +
+                "AND t.sequence = ? AND t.dictionary = ? AND t.def_tags <> 'forms' ORDER BY t.rowid",
+            arrayOf((any.rowId - NEIGHBOURS).toString(), (any.rowId + NEIGHBOURS).toString(), any.sequence.toString(), any.dictionary),
+        ).use { c -> while (c.moveToNext()) rows += rowOf(c) }
+        if (rows.isEmpty()) return null
+        val spellings = rows.filter { it.base > IRREGULAR_BASE }.map { it.expression }.distinct()
+        return WordInfo(rows.first(), spellings, rows.maxOf { it.base }, if (hasFreq) wordFrequency(rows) else null)
+    }
+
+    private fun wordFrequency(rows: List<Row>): Int? {
+        val readings = rows.map { it.reading }.toSet()
+        val texts = (rows.map { it.expression } + readings).distinct()
+        var bestDictionary: String? = null
+        var best: Int? = null
+        sqlite.rawQuery(
+            "SELECT m.dictionary, m.reading, m.value FROM meta m JOIN dicts d ON d.title = m.dictionary " +
+                "WHERE d.enabled = 1 AND m.mode = 'freq' AND m.expression IN (${texts.joinToString(",") { "?" }}) ORDER BY d.position, m.rowid",
+            texts.toTypedArray(),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val dictionary = c.getString(0)
+                if (bestDictionary != null && dictionary != bestDictionary) break
+                if (!c.isNull(1) && c.getString(1) !in readings) continue
+                bestDictionary = dictionary
+                val v = c.getInt(2)
+                val old = best
+                if (old == null || v < old) best = v
+            }
+        }
+        return best
     }
 
     /** The word's senses per dictionary entry (dictionary, sequence), dictionary order, each in [orderSenses] order. */
@@ -297,7 +432,12 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
 
     private companion object {
         const val PREFIX_ROWS = 400
-        const val FREQ_HEAD = 150
+        /** Hits completed with their whole entry (main spelling, frequency); the rest keep their provisional score. */
+        const val ENRICH_HEAD = 500
+        /** Rows of one entry lie within this many rowids of each other (the largest JMdict entry has 90). */
+        const val NEIGHBOURS = 120L
+        /** Spellings at or below this priority are JMdict's irregular/rarely used ones. */
+        const val IRREGULAR_BASE = -4_000_000
         /** Queries made only of these match half the dictionary; skip the English side (romaji still works). */
         val STOP_WORDS = setOf("the", "an", "of", "to", "in", "and", "or", "is", "it", "at", "on", "be", "as", "by")
     }
