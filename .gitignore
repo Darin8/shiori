@@ -13,3 +13,6 @@ docs/superpowers/
 
 # CMake working dirs (native modules)
 .cxx/
+
+# Claude Code local state (worktrees, settings)
+.claude/
