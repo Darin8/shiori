@@ -7,7 +7,7 @@ import app.shiori.translate.ModelCleanup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Creates the [AppContainer] and runs the startup cleanup; nothing else. */
+/** Creates the [AppContainer] and runs startup cleanup. */
 class ShioriApp : Application() {
     lateinit var container: AppContainer
         private set
