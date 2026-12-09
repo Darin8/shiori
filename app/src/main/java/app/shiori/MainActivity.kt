@@ -62,6 +62,7 @@ import app.shiori.translate.TranslationSettings
 import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.SumiTheme
 import app.shiori.ui.focusRing
+import app.shiori.ui.WindowBreakpoints
 import app.shiori.ui.windowWidthDp
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
@@ -233,7 +234,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("Shiori", "listing saved frames failed", e)
+                Log.e(LOG_TAG, "listing saved frames failed", e)
                 return@launch
             }
             val changed = savedFrames != any
@@ -249,7 +250,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e("Shiori", "listing dictionaries failed", e)
+                Log.e(LOG_TAG, "listing dictionaries failed", e)
                 return@launch
             }
             dictTitles = infos.filter { it.enabled }.map { it.title }
@@ -274,7 +275,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root(s: SetupUi) {
         var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
-        val wide = windowWidthDp() >= 600
+        val wide = windowWidthDp() >= WindowBreakpoints.COMPACT_MAX
         // The bar or rail covers its own edge; screens inset for the rest.
         val insets = WindowInsets.safeDrawing.only(
             if (wide) WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom

@@ -14,8 +14,9 @@ import org.junit.Test
  * capture noise and a brightness shift, a small shift, and another dialogue frame.
  */
 class ChangeAwareFramesTest {
-    private val dir = generateSequence(File("").absoluteFile) { it.parentFile }
-        .map { File(it, ".superpowers/sdd/2026-11-11-retromine/frames") }.firstOrNull { it.isDirectory }
+    /** The folder named by `SHIORI_TEST_FRAMES` (or `-Dshiori.testFrames`); the tests are skipped without it. */
+    private val dir = (System.getenv("SHIORI_TEST_FRAMES") ?: System.getProperty("shiori.testFrames"))
+        ?.takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isDirectory }
     private val dialogue1 = "frame-1794462777188.png"
     private val dialogue2 = "frame-1794503882356.png"
     private val launcher = "frame-1794463199946.png"

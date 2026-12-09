@@ -35,16 +35,12 @@ class TranslationService(
 
     /**
      * Translates with the first available engine that supports the pair.
-     * [preferredId] bumps one engine to the front for this call (e.g. "retranslate with LLM").
      */
-    suspend fun translate(request: TranslationRequest, preferredId: String? = null): TranslationResult {
+    suspend fun translate(request: TranslationRequest): TranslationResult {
         val text = request.text.trim()
         if (text.isEmpty()) return TranslationResult("", "none", 0)
 
-        val candidates = available(request.pair).let { list ->
-            val preferred = list.firstOrNull { it.id == preferredId }
-            if (preferred == null) list else listOf(preferred) + (list - preferred)
-        }
+        val candidates = available(request.pair)
         if (candidates.isEmpty()) {
             throw TranslationException("No translation engine installed for ${request.pair}")
         }
@@ -71,6 +67,4 @@ class TranslationService(
             errors.firstOrNull(),
         )
     }
-
-    suspend fun clearCache() = lock.withLock { cache.clear() }
 }

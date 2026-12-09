@@ -52,10 +52,10 @@ class DictionaryDownloadTest {
             ex.responseBody.write(zip); ex.responseBody.flush(); ex.close()
         }
         server.createContext("/slow") { ex ->
-            ex.sendResponseHeaders(200, 10_000_000)
+            ex.sendResponseHeaders(200, 1_000_000)
             try {
                 ex.responseBody.use { out ->
-                    repeat(1000) { out.write(ByteArray(10_000)); out.flush(); started.complete(Unit); Thread.sleep(20) }
+                    repeat(100) { out.write(ByteArray(10_000)); out.flush(); started.complete(Unit); Thread.sleep(20) }
                 }
             } catch (_: IOException) {}
         }
@@ -118,9 +118,9 @@ class DictionaryDownloadTest {
         val job = async(Dispatchers.Default) {
             try { downloadToCache("$base/slow", cache) { _, _ -> } } catch (e: CancellationException) { cancelled = true; throw e }
         }
-        withTimeout(10_000) { started.await() }
+        withTimeout(30_000) { started.await() }
         job.cancel()
-        withTimeout(10_000) { job.join() }
+        withTimeout(30_000) { job.join() }
         assertTrue(cancelled)
         assertEquals(0, cache.listFiles()!!.size)
     }

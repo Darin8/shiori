@@ -18,6 +18,7 @@ import app.shiori.dict.isFormsRow
 import app.shiori.dict.senseNumber
 import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
+import app.shiori.ui.dpFloor
 import kotlin.math.log10
 
 /** A popup root whose total height can be capped so its content scrolls. */
@@ -70,7 +71,7 @@ class EntryPopup(
 
     private val metrics = context.resources.displayMetrics
     private val density = metrics.density
-    private fun dp(v: Int) = (v * density).toInt()
+    private fun dp(v: Int) = context.dpFloor(v)
 
     /** Fixed popup width in px (content never changes it). */
     val widthPx = widthOverridePx ?: popupWidth(metrics.widthPixels, density)

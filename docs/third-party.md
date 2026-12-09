@@ -5,7 +5,7 @@
 | MeikiOCR (github.com/rtr46/meikiocr, commit 52aa607) | Pipeline logic ported to Kotlin in `ocr/MeikiOcrEngine.kt` | Apache-2.0 |
 | Meiki OCR ONNX models: meiki.text.detect.v0, meiki.txt.recognition.v0 (Hugging Face rtr46) | Bundled in `app/src/main/assets/meiki/` | LGPL-3.0 per the model cards |
 | ONNX Runtime Android 1.22.0 | Runs the Meiki models | MIT |
-| ML Kit text-recognition-japanese 16.0.1 | ML Kit OCR engine | ML Kit terms |
+| ML Kit text-recognition-japanese 16.0.1 | Benchmark-only OCR engine in `androidTest` (`MlKitOcrEngine`); not shipped in the app | ML Kit terms |
 | IBM Plex Sans JP | Bundled UI fonts | SIL Open Font License 1.1 |
 | Yomitan japanese-transforms data (github.com/yomidevs/yomitan, commit ee81f8dcf13e985bb4d7961009fb49a764b4d924) | `ext/js/language/ja/japanese-transforms.js` converted to `app/src/main/assets/japanese-transforms.json` by `scripts/gen-transforms.mjs`; `language-transformer.js` logic ported to `dict/Deinflector.kt` | GPL-3.0 (repo `LICENSE`) |
 | ッツ Ebook Reader (github.com/ttu-ttu/ebook-reader, commit e7ec1d2) | `format-style-sheet.ts` and `css-parser/` bundled unchanged as `app/src/main/assets/reader/ttu-css.js`; reader typography rules, defaults, chapter wrappers and auto-bookmark behaviour copied into `assets/reader/`; the character-count rule (`get-character-count.ts`, with its not-Japanese regex) ported to `countChars` in `reader.js` for the bottom-right counter | BSD-3-Clause (notice in `ttu-css.js`) |

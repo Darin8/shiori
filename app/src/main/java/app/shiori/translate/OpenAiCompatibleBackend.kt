@@ -18,7 +18,7 @@ import java.net.URI
 /**
  * Talks to any `/v1/chat/completions` server: llama.cpp `llama-server`,
  * LM Studio, Ollama, vLLM, or a hosted API. Pointing it at a model on your own
- * PC or LAN is the "local" option until the on-device MNN backend lands.
+ * PC or LAN is the "local" option.
  *
  * Uses HttpURLConnection so it runs unchanged on Android and the JVM.
  */

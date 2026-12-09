@@ -9,8 +9,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -82,8 +80,6 @@ jobs:
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         if: steps.secrets.outputs.ready == 'true'
-        with:
-          submodules: recursive
       - uses: actions/setup-java@v4
         if: steps.secrets.outputs.ready == 'true'
         with:

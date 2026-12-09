@@ -21,4 +21,3 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
 }
 
 fun Box.toRectF(): RectF = RectF(left, top, right, bottom)
-fun RectF.toBox(): Box = Box(left, top, right, bottom)

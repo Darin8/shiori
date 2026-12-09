@@ -1,12 +1,5 @@
 package app.shiori.translate
 
-enum class PromptStyle {
-    /** Instruction-tuned general models (Qwen and the like): system prompt + context + glossary. */
-    GENERAL,
-    /** Dedicated MT models (Hunyuan-MT / Hy-MT) trained on a fixed single-turn template. */
-    MT_MODEL,
-}
-
 object TranslationPrompt {
     private val names = mapOf(
         "ja" to "Japanese", "en" to "English", "zh" to "Chinese", "zh-Hans" to "Simplified Chinese",
@@ -19,35 +12,25 @@ object TranslationPrompt {
 
     fun languageName(code: String) = names[code] ?: names[code.substringBefore('-')] ?: code
 
-    fun build(request: TranslationRequest, style: PromptStyle): List<ChatMessage> {
+    /** Instruction-tuned general models: system prompt + context + glossary. */
+    fun build(request: TranslationRequest): List<ChatMessage> {
         val src = languageName(request.pair.source)
         val tgt = languageName(request.pair.target)
-        return when (style) {
-            // Dedicated MT models get their fixed template and no history, as in PlayTranslate.
-            PromptStyle.MT_MODEL -> listOf(
-                ChatMessage(
-                    ChatMessage.Role.USER,
-                    "Translate the following segment into $tgt, without additional explanation.\n\n${request.text}",
-                ),
-            )
-            PromptStyle.GENERAL -> {
-                val system = buildString {
-                    append("You are a professional $src-to-$tgt translator for games, anime, manga and novels. ")
-                    append("Translate naturally, keep the speaker's tone, and keep line breaks. ")
-                    append("Output only the translation, with no notes, quotes or romanization.")
-                    if (request.glossary.isNotEmpty()) {
-                        append("\n\nAlways translate these terms as given:\n")
-                        request.glossary.forEach { (k, v) -> append("- $k → $v\n") }
-                    }
-                }
-                // A reader's preceding book text replaces the game ring's dialogue block.
-                val before = if (request.context.isNotBlank()) {
-                    "Text that comes before, for reference only (do not translate it):\n${request.context}\n\n"
-                } else ContextRing.block(request.history)
-                val user = before + "Translate:\n" + request.text
-                listOf(ChatMessage(ChatMessage.Role.SYSTEM, system), ChatMessage(ChatMessage.Role.USER, user))
+        val system = buildString {
+            append("You are a professional $src-to-$tgt translator for games, anime, manga and novels. ")
+            append("Translate naturally, keep the speaker's tone, and keep line breaks. ")
+            append("Output only the translation, with no notes, quotes or romanization.")
+            if (request.glossary.isNotEmpty()) {
+                append("\n\nAlways translate these terms as given:\n")
+                request.glossary.forEach { (k, v) -> append("- $k → $v\n") }
             }
         }
+        // A reader's preceding book text replaces the game ring's dialogue block.
+        val before = if (request.context.isNotBlank()) {
+            "Text that comes before, for reference only (do not translate it):\n${request.context}\n\n"
+        } else ContextRing.block(request.history)
+        val user = before + "Translate:\n" + request.text
+        return listOf(ChatMessage(ChatMessage.Role.SYSTEM, system), ChatMessage(ChatMessage.Role.USER, user))
     }
 
     private val thinkBlock = Regex("<think>.*?(</think>|$)", setOf(RegexOption.DOT_MATCHES_ALL))

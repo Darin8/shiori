@@ -21,19 +21,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class RealJmdictSearchTest {
-    private val log = File(System.getenv("SHIORI_SEARCH_LOG") ?: "build/search-quality.txt").also { it.parentFile?.mkdirs(); it.writeText("") }
+    /** Created (and truncated) on the first line written, so a skipped run leaves no file behind. */
+    private val log by lazy {
+        File(setting("SHIORI_SEARCH_LOG", "shiori.searchLog") ?: "build/search-quality.txt").also { it.parentFile?.mkdirs(); it.writeText("") }
+    }
     private fun say(s: String) { println(s); log.appendText(s + "\n", Charsets.UTF_8) }
 
-    private val source = File(
-        System.getenv("SHIORI_REAL_DB")
-            ?: "C:/Users/dangu/AppData/Local/Temp/claude/6bf90d37a13c4897/efa45ad9-7983-4505-99c4-697a15a55f2d/scratchpad/dict.db",
-    )
+    /** An environment variable, or else the system property; null when neither is set. */
+    private fun setting(env: String, property: String): String? =
+        (System.getenv(env) ?: System.getProperty(property))?.takeIf { it.isNotBlank() }
 
-    /** The Jiten frequency list (jiten.moe), downloaded once to the scratchpad; the second comparison is skipped without it. */
-    private val jiten = File(
-        System.getenv("SHIORI_JITEN_ZIP")
-            ?: "C:/Users/dangu/AppData/Local/Temp/claude/0b313e09d611e74f/efa45ad9-7983-4505-99c4-697a15a55f2d/scratchpad/jiten_freq_global.zip",
-    )
+    /** The real dictionary database, from `SHIORI_REAL_DB` (or `-Dshiori.realDb`). The test is skipped without it. */
+    private val source = setting("SHIORI_REAL_DB", "shiori.realDb")?.let(::File)
+
+    /** The Jiten frequency list (jiten.moe), from `SHIORI_JITEN_ZIP` (or `-Dshiori.jitenZip`); the second comparison is skipped without it. */
+    private val jiten = setting("SHIORI_JITEN_ZIP", "shiori.jitenZip")?.let(::File)
 
     /**
      * Queries whose jisho result is not about the English word: jisho also reads Latin text as romaji, and for these
@@ -79,10 +81,11 @@ class RealJmdictSearchTest {
     }
 
     @Test fun searchQuality() {
-        assumeTrue("real dictionary database not found", source.exists())
+        val realDb = source?.takeIf { it.exists() }
+        assumeTrue("set SHIORI_REAL_DB to a real dictionary database", realDb != null)
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val target = context.getDatabasePath("real-search.db").also { it.parentFile!!.mkdirs() }
-        source.copyTo(target, overwrite = true)
+        realDb!!.copyTo(target, overwrite = true)
         val sizeBefore = target.length()
         val db = DictionaryDb(context, "real-search.db")
         val deinflector = Deinflector(File("src/main/assets/japanese-transforms.json").readText())
@@ -143,14 +146,14 @@ class RealJmdictSearchTest {
             checkEnglishOrder(search, failures)
             val (plainTop1, plainOverlap) = compareWithJisho("JMdict only", search)
             say("JISHO-COMPARE JMdict only: top-1 ${"%.0f".format(plainTop1 * 100)}% overlap ${"%.2f".format(plainOverlap)}")
-            if (jiten.exists()) {
+            if (jiten != null && jiten.exists()) {
                 java.io.FileInputStream(jiten).use { importYomitanZip(it, db) }
                 checkEnglishOrder(search, failures)
                 val (top1, overlap) = compareWithJisho("JMdict + Jiten", search)
                 say("JISHO-COMPARE JMdict + Jiten: top-1 ${"%.0f".format(top1 * 100)}% overlap ${"%.2f".format(overlap)}")
                 if (top1 < MIN_TOP1) failures += "with Jiten: top-1 agreement ${"%.0f".format(top1 * 100)}% < ${"%.0f".format(MIN_TOP1 * 100)}%"
                 if (overlap < MIN_OVERLAP) failures += "with Jiten: top-5 overlap $overlap < $MIN_OVERLAP"
-            } else say("JISHO-COMPARE Jiten list not found at $jiten: skipped")
+            } else say("JISHO-COMPARE Jiten list not set (SHIORI_JITEN_ZIP) or missing: skipped")
             assertTrue(failures.joinToString("; "), failures.isEmpty())
         } finally {
             db.close()

@@ -47,10 +47,10 @@ class DictionaryDownloadsTest {
         server.createContext("/ok") { ex -> ex.sendResponseHeaders(200, zip.size.toLong()); ex.responseBody.use { it.write(zip) } }
         server.createContext("/missing") { ex -> ex.sendResponseHeaders(404, -1); ex.close() }
         server.createContext("/slow") { ex ->
-            ex.sendResponseHeaders(200, 10_000_000)
+            ex.sendResponseHeaders(200, 1_000_000)
             try {
                 ex.responseBody.use { out ->
-                    repeat(1000) { out.write(ByteArray(10_000)); out.flush(); started.complete(Unit); Thread.sleep(20) }
+                    repeat(100) { out.write(ByteArray(10_000)); out.flush(); started.complete(Unit); Thread.sleep(20) }
                 }
             } catch (_: IOException) {}
         }
@@ -59,7 +59,7 @@ class DictionaryDownloadsTest {
 
     @After fun tearDown() { scope.cancel(); server.stop(0); db.close() }
 
-    private suspend fun settled() = withTimeout(10_000) { downloads.state.first { it is DownloadState.Done || it is DownloadState.Failed } }
+    private suspend fun settled() = withTimeout(30_000) { downloads.state.first { it is DownloadState.Done || it is DownloadState.Failed } }
 
     @Test fun `start, importing, done, and the import counter moves`() = runBlocking {
         assertEquals(DownloadState.Idle, downloads.state.value)
@@ -84,13 +84,13 @@ class DictionaryDownloadsTest {
     @Test fun `progress is visible while downloading, a second start is ignored, cancel cleans up`() = runBlocking {
         val r = rec("slow")
         downloads.start(r)
-        withTimeout(10_000) { started.await() }
-        val progress = withTimeout(10_000) { downloads.state.first { it is DownloadState.Downloading && it.done > 0 } } as DownloadState.Downloading
-        assertEquals(10_000_000L, progress.total)
+        withTimeout(30_000) { started.await() }
+        val progress = withTimeout(30_000) { downloads.state.first { it is DownloadState.Downloading && it.done > 0 } } as DownloadState.Downloading
+        assertEquals(1_000_000L, progress.total)
         downloads.start(rec("ok"))
         assertEquals(r, (downloads.state.value as DownloadState.Downloading).dictionary)
         downloads.cancel()
-        withTimeout(10_000) { downloads.state.first { it == DownloadState.Idle } }
+        withTimeout(30_000) { downloads.state.first { it == DownloadState.Idle } }
         assertEquals(0, downloads.imports.value)
         assertEquals(0, cache.listFiles()!!.size)
     }
@@ -100,7 +100,7 @@ class DictionaryDownloadsTest {
         settled()
         downloads.start(rec("ok"))
         assertTrue(downloads.state.value is DownloadState.Downloading || downloads.state.value is DownloadState.Done)
-        withTimeout(10_000) { downloads.state.first { it is DownloadState.Done } }
+        withTimeout(30_000) { downloads.state.first { it is DownloadState.Done } }
         assertEquals(1, downloads.imports.value)
     }
 

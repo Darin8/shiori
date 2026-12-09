@@ -12,6 +12,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import app.shiori.LOG_TAG
 import app.shiori.ocr.OcrLine
 import app.shiori.ui.Sumi
 import app.shiori.ocr.toRectF
@@ -29,7 +30,7 @@ import app.shiori.ocr.Box as FrameBox
 class TapLayerOverlay(
     private val context: Context,
     private val wm: WindowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager,
-    private val log: (String, Throwable) -> Unit = { m, t -> Log.w("Shiori", m, t) },
+    private val log: (String, Throwable) -> Unit = { m, t -> Log.w(LOG_TAG, m, t) },
 ) {
     private var highlightView: HighlightView? = null
     private val lineWindows = ArrayList<LineWindow>()

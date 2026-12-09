@@ -61,7 +61,7 @@ Shiori has four tabs: **Library** (your books), **Dictionary** (search), **Play*
 - Per-game OCR regions you draw, move and resize.
 
 <p align="center"><img src="docs/images/regions.png" width="60%" alt="OCR region editor"></p>
-- OCR runs on the device (Meiki OCR, with ML Kit as fallback). Nothing leaves your device.
+- OCR runs on the device (Meiki OCR). Nothing leaves your device.
 
 ### Dictionaries
 

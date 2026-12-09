@@ -18,6 +18,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import app.shiori.LOG_TAG
 import app.shiori.anki.AnkiAddFlow
 import app.shiori.container
 import app.shiori.layout.Sentences
@@ -102,7 +103,7 @@ class ReaderActivity : Activity() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "cannot open book", e)
+            Log.e(LOG_TAG, "cannot open book", e)
             finish()
             return
         }
@@ -298,7 +299,6 @@ class ReaderActivity : Activity() {
     }
 
     companion object {
-        private const val TAG = "ShioriReader"
         const val EXTRA_BOOK_ID = "book_id"
 
         fun open(context: Context, id: String) =

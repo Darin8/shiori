@@ -1,5 +1,6 @@
 package app.shiori.anki
 
+import app.shiori.LOG_TAG
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,8 +16,7 @@ import java.io.File
  * ContentProvider) and must be called off the main thread.
  */
 class AnkiExporter(private val context: Context) : AnkiCardStore {
-    private val tag = "Shiori"
-
+    
     private fun packageName(): String? = AddContentApi.getAnkiDroidPackageName(context)
 
     private fun permitted() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -31,7 +31,7 @@ class AnkiExporter(private val context: Context) : AnkiCardStore {
                 api.getFieldList(it)?.toList() ?: emptyList()
             }
         } catch (e: Exception) {
-            Log.e(tag, "AnkiDroid target lookup failed", e)
+            Log.e(LOG_TAG, "AnkiDroid target lookup failed", e)
             AnkiTarget.Unavailable(ANKI_ERROR_LABEL)
         }
     }
@@ -40,7 +40,7 @@ class AnkiExporter(private val context: Context) : AnkiCardStore {
     override fun isDuplicate(t: AnkiTarget.Ok, key: String): Boolean = try {
         AddContentApi(context).findDuplicateNotes(t.modelId, key).isNotEmpty()
     } catch (e: Exception) {
-        Log.e(tag, "AnkiDroid duplicate check failed", e)
+        Log.e(LOG_TAG, "AnkiDroid duplicate check failed", e)
         false
     }
 
@@ -52,7 +52,7 @@ class AnkiExporter(private val context: Context) : AnkiCardStore {
                 val values = t.fieldNames.map { fields[it] ?: "" }.toTypedArray()
                 AddContentApi(context).addNote(t.modelId, t.deckId, values, setOf("yomitan", "retromine"))
             } catch (e: Exception) {
-                Log.e(tag, "AnkiDroid add failed", e)
+                Log.e(LOG_TAG, "AnkiDroid add failed", e)
                 null
             }
         }
@@ -74,7 +74,7 @@ class AnkiExporter(private val context: Context) : AnkiCardStore {
                 context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         } catch (e: Exception) {
-            Log.e(tag, "AnkiDroid add failed", e)
+            Log.e(LOG_TAG, "AnkiDroid add failed", e)
             null
         } finally {
             file.delete()

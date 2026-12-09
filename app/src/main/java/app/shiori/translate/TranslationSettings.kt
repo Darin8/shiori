@@ -28,7 +28,6 @@ data class TranslationSettings(
                     displayName = serverModel,
                     backend = OpenAiCompatibleBackend(serverUrl, serverModel, serverApiKey.ifBlank { null }),
                     languages = TranslationPrompt.supportedLanguages,
-                    kind = EngineKind.SERVER,
                 ),
             )
         }

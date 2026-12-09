@@ -1,5 +1,6 @@
 package app.shiori.book
 
+import app.shiori.LOG_TAG
 import android.util.Log
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
@@ -34,10 +35,10 @@ class LibraryRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: EpubException) {
-            Log.w("Shiori", "import rejected", e)
+            Log.w(LOG_TAG, "import rejected", e)
             LibraryResult("Not a readable EPUB (${e.message})", false)
         } catch (e: Exception) {
-            Log.e("Shiori", "import failed", e)
+            Log.e(LOG_TAG, "import failed", e)
             LibraryResult("Import failed: ${e.message}", false)
         }
     }
@@ -50,7 +51,7 @@ class LibraryRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Shiori", "delete failed", e)
+            Log.e(LOG_TAG, "delete failed", e)
             false
         }
     }

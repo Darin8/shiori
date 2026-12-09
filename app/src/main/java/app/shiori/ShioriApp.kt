@@ -22,7 +22,7 @@ class ShioriApp : Application() {
         // The on-device translation models are gone; free the space they took (once, off the main thread).
         container.scope.launch(Dispatchers.IO) {
             val freed = ModelCleanup.deleteDownloadedModels(noBackupFilesDir)
-            if (freed > 0) Log.i("Shiori", "Deleted old translation models, freed ${freed / 1_000_000} MB")
+            if (freed > 0) Log.i(LOG_TAG, "Deleted old translation models, freed ${freed / 1_000_000} MB")
         }
     }
 }

@@ -11,6 +11,7 @@ import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.popupWidth
 import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
+import app.shiori.ui.dpFloor
 
 /**
  * Swallows the rest of a touch gesture whose first touch closed a card: the page underneath must not see a tap that
@@ -47,7 +48,7 @@ const val NO_DICTIONARY_MESSAGE = "No dictionary yet. Import one under Dictionar
 class ReaderCard(private val context: Context, private val pal: SumiPalette, fixedWidth: Boolean) {
     private val metrics = context.resources.displayMetrics
     private val density = metrics.density
-    private fun dp(v: Int) = (v * density).toInt()
+    private fun dp(v: Int) = context.dpFloor(v)
     private val cardWidth = popupWidth(metrics.widthPixels, density)
     private val regular = Sumi.font(context, 400)
     private val semibold = Sumi.font(context, 600)

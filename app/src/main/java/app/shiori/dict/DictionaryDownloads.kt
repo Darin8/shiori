@@ -1,5 +1,6 @@
 package app.shiori.dict
 
+import app.shiori.LOG_TAG
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +58,7 @@ class DictionaryDownloads(
                 _state.value = DownloadState.Idle
                 throw e
             } catch (e: Exception) {
-                android.util.Log.e("Shiori", "recommended dictionary failed", e)
+                android.util.Log.e(LOG_TAG, "recommended dictionary failed", e)
                 _state.value = DownloadState.Failed(
                     r, (e as? DictionaryDownloadException)?.message ?: "Couldn't add ${r.title}: ${e.message ?: e.javaClass.simpleName}.",
                 )

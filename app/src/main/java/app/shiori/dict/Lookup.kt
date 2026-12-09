@@ -135,6 +135,12 @@ internal fun variants(s: String): Set<String> {
     return linkedSetOf(s, toHiragana(s), full, toHiragana(full))
 }
 
+/**
+ * Katakana to hiragana by a fixed code-point shift (ァ..ヶ, so ヵ and ヶ convert too); ー and everything else stay as
+ * they are. This is the lookup form: it must map one character to one character so match offsets stay valid. It
+ * deliberately differs from [app.shiori.anki.convertKatakanaToHiragana] (the Yomitan port for card readings), which
+ * turns ー into the vowel before it and leaves ヵ and ヶ alone.
+ */
 internal fun toHiragana(s: String) = buildString {
     for (c in s) append(if (c in 'ァ'..'ヶ') (c - 0x60) else c)
 }
