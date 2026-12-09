@@ -16,3 +16,6 @@ docs/superpowers/
 
 # Claude Code local state (worktrees, settings)
 .claude/
+
+# Local Claude Code instructions
+CLAUDE.md
