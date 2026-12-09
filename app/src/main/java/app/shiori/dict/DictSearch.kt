@@ -55,7 +55,7 @@ data class SearchHit(
  * jisho-ranking.json (random search on the English queries, then rounded): jisho puts the primary meaning first and weighs
  * commonness heavily, so a common word with a weaker match (3 points of commonness = 9) beats a rare word with a
  * better one, but a common word whose first gloss is the query gets PRIMARY_BONUS on top. The penalties for prefix and
- * deinflected matches exceed the largest commonness spread so Japanese queries keep their old kind order.
+ * deinflected matches exceed the largest commonness spread so Japanese queries are ordered by match kind first.
  */
 object Ranking {
     /** Penalty per [glossLevel]: 0 primary, 1 other gloss of sense 1, 2 exact in sense 2-3, 3 exact later, 4/5 whole words in sense 1/later, 6 loose, 7 prefix. */
