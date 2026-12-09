@@ -14,8 +14,8 @@ import app.shiori.ui.SumiPalette
 import app.shiori.ui.dpFloor
 
 /**
- * Swallows the rest of a touch gesture whose first touch closed a card: the page underneath must not see a tap that
- * only dismissed something (it would toggle the bars). One gesture = DOWN until UP/CANCEL.
+ * Swallows the rest of a touch gesture (DOWN until UP/CANCEL) whose first touch closed a card, so the page underneath
+ * doesn't see it as a tap that would toggle the bars.
  */
 class TouchSwallow {
     var active = false
@@ -40,11 +40,7 @@ fun noMatchMessage(paragraph: String, index: Int, max: Int = 6): String {
 
 const val NO_DICTIONARY_MESSAGE = "No dictionary yet. Import one under Dictionaries on the main screen."
 
-/**
- * A small card in the dictionary popup's look (surfaceContainerHigh, outlineVariant, 12dp corners, Plex Sans JP): used for the reader's
- * notes. [fixedWidth] gives it the popup's width, otherwise it wraps its text
- * up to that width.
- */
+/** A small card in the dictionary popup's look, used for the reader's notes; [fixedWidth] gives it the popup's width. */
 class ReaderCard(private val context: Context, private val pal: SumiPalette, fixedWidth: Boolean) {
     private val metrics = context.resources.displayMetrics
     private val density = metrics.density

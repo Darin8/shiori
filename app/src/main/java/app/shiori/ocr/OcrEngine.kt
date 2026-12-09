@@ -31,10 +31,7 @@ fun interface OcrEngine {
     fun reset() {}
 }
 
-/**
- * Engine used for every capture. MeikiOCR: its character boxes sit on the glyphs. ML Kit's symbol boxes are only
- * spread across each recognised word, so on proportional game fonts they drift (up to ~30 px, mostly to the right).
- */
+/** Engine used for every capture: MeikiOCR, whose character boxes sit on the glyphs (ML Kit's drift up to ~30 px on proportional fonts). */
 fun defaultOcrEngine(context: Context): OcrEngine = MeikiOcrEngine(context)
 
 /** Levenshtein distance divided by expected.length. Empty expected: 0.0 if actual is empty, else 1.0. */

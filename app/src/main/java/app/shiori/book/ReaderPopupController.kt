@@ -59,10 +59,9 @@ internal class ReaderPopupController(
 
     val hasCard: Boolean get() = card != null
 
-    /** Holds the card over the page. A touch outside the card closes it and is not passed on, like the game overlay. */
     val view: FrameLayout = object : FrameLayout(activity) {
-        // The whole gesture is swallowed (not just the DOWN), or the page would get the UP/MOVE of a touch it never saw start.
-        // A note is the exception: it closes and the tap falls through to the page, whole gesture included.
+        // Swallow the whole gesture, not just the DOWN, or the page gets UP/MOVE of a touch it never saw start.
+        // A note is the exception: the tap falls through to the page.
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked != MotionEvent.ACTION_DOWN) return false
             val c = card ?: return false
@@ -133,8 +132,8 @@ internal class ReaderPopupController(
         card = v
         onCardChanged()
         cardKind = kind
-        // A tall entry scrolls inside the room above or below the word instead of covering it; the cap depends on the word
-        // alone, so the card's own height cannot make it flip (and it is set before the first measure, outside a layout pass).
+        // A tall entry scrolls in the room above or below the word; the cap depends on the word alone so the card's own
+        // height can't make it flip; it is set before the first measure, outside a layout pass.
         (v as? HeightLimited)?.limitHeight(
             if (web.height > 0) popupHeightCap(web.height, word, minBand = (MIN_CARD_BAND_DP * activity.resources.displayMetrics.density).toInt()) else null,
         )

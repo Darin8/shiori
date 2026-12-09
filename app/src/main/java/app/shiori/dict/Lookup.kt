@@ -60,9 +60,8 @@ class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector)
         if (texts.isEmpty()) return emptyList()
 
         val byText = pairs.groupBy { it.second.text }
-        // The rows of one word in one dictionary (a sense per row in JMdict) are one result. Each row's best match
-        // decides which rows count: the word's hit is its best row's, and its senses are the rows that matched equally
-        // well (same length, same number of deinflection steps). The `forms` row is attached whatever it matched.
+        // Rows of one word in one dictionary are one result: the word's hit is its best row's, its senses are the rows
+        // that matched equally well (same length, same deinflection steps). The `forms` row is attached whatever it matched.
         class Word(var best: Hit, val forms: List<TermEntry>) { val hits = ArrayList<Hit>() }
         val words = LinkedHashMap<List<Any>, Word>()
         val terms = db.findTerms(texts)
@@ -93,9 +92,8 @@ class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector)
             best[key] = Hit(first, top.matched, top.reasons, top.exact) to senses
         }
 
-        // Order follows Yomitan's Translator._sortTermDictionaryEntries (ee81f8d, ext/js/language/translator.js)
-        // with no sort-frequency dictionary: source length desc, fewer inflection steps, exact headword match,
-        // score desc. Frequency rank is only the final tie-break, then headword and sequence for stability.
+        // Order follows Yomitan's Translator._sortTermDictionaryEntries (ee81f8d, ext/js/language/translator.js) without a
+        // sort-frequency dictionary; frequency rank is only the final tie-break.
         val ranked = best.values.map { (h, senses) -> Triple(h, senses, db.frequencies(h.entry.expression, h.entry.reading)) }
         return ranked
             .sortedWith(
@@ -136,10 +134,8 @@ internal fun variants(s: String): Set<String> {
 }
 
 /**
- * Katakana to hiragana by a fixed code-point shift (ァ..ヶ, so ヵ and ヶ convert too); ー and everything else stay as
- * they are. This is the lookup form: it must map one character to one character so match offsets stay valid. It
- * deliberately differs from [app.shiori.anki.convertKatakanaToHiragana] (the Yomitan port for card readings), which
- * turns ー into the vowel before it and leaves ヵ and ヶ alone.
+ * Katakana to hiragana by a fixed code-point shift (ァ..ヶ); ー and everything else stay. It must map one character to
+ * one character so match offsets stay valid, unlike [app.shiori.anki.convertKatakanaToHiragana] (the Yomitan port).
  */
 internal fun toHiragana(s: String) = buildString {
     for (c in s) append(if (c in 'ァ'..'ヶ') (c - 0x60) else c)

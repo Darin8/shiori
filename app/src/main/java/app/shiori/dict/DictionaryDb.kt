@@ -49,9 +49,8 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
             createGlossIndex(db)
         }
 
-        // Version 2 added definition tags (older databases must be imported again). Versions 3 and 4 add columns and
-        // tables in place: never drop tables for them, the imported rows are expensive to rebuild. Version 4 only
-        // creates the empty English full-text table; [GlossIndexer] fills it in the background.
+        // Databases before version 2 lack definition tags and are rebuilt. Versions 3 and 4 add columns and tables in place: never drop tables, imported rows are expensive to rebuild.
+        // [GlossIndexer] fills the version 4 English full-text table in the background.
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) {
                 for (table in listOf("terms", "meta", "dicts", "tags")) db.execSQL("DROP TABLE IF EXISTS $table")

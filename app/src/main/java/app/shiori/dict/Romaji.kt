@@ -61,9 +61,9 @@ private val SYLLABLES: Map<String, String> = buildMap {
 private fun isVowel(c: Char?) = c != null && c in "aiueo"
 
 /**
- * Hiragana for a romaji string (Hepburn and wāpuro spellings), or null when any part of it is not valid romaji.
- * Doubled consonants give っ, "nn"/"n'" and n before a consonant or the end give ん, "-" gives ー, macron vowels give
- * the long vowel (ō is おう, the other four double: ā ああ, ī いい, ū うう, ē ええ). Spaces are not allowed.
+ * Hiragana for a romaji string (Hepburn and wāpuro spellings), or null when any part is not valid romaji. Doubled
+ * consonants give っ, "nn"/"n'" and n before a consonant or the end give ん, "-" gives ー, macrons give long vowels.
+ * Spaces are not allowed.
  */
 fun romajiToKana(input: String): String? {
     val s = buildString {

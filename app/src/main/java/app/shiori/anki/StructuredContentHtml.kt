@@ -10,11 +10,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * Yomitan's `formatGlossary` for Anki, reproduced without a DOM: StructuredContentGenerator builds an element
- * tree, the CssStyleApplier turns `gloss-*` classes into inline styles, data attributes other than `data-sc-*`
- * are dropped and newlines in text become `<br>` (ext/js/display/structured-content-generator.js,
- * ext/js/templates/anki-template-renderer.js and ext/js/dom/css-style-applier.js, tag 25.2.18).
- * The output is meant to equal Chrome's `innerHTML` of that tree, attribute order included.
+ * Yomitan's `formatGlossary` for Anki without a DOM, equal to Chrome's `innerHTML` of the generated tree
+ * (ext/js/display/structured-content-generator.js, ext/js/templates/anki-template-renderer.js,
+ * ext/js/dom/css-style-applier.js, tag 25.2.18).
  */
 
 // ext/data/structured-content-style.json rules that can match a generated element, in file order.

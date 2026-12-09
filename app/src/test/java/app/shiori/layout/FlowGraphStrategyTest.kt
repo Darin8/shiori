@@ -7,13 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Pins for [FlowGraphStrategy] — the behaviours the corpus paid for.
- *
- * Geometry is device-verbatim where the seed is named: these are the shapes
- * that produced the measurements in the class kdoc, so a pin failing means the
- * measurement no longer describes the code.
- */
+/** Pins for [FlowGraphStrategy]: the behaviours the corpus paid for, on device-verbatim geometry where the seed is named. */
 class FlowGraphStrategyTest {
 
     private fun ctx(lang: String = "en", screenWidth: Float = 1920f, rtl: Boolean = false) =
@@ -43,15 +37,10 @@ class FlowGraphStrategyTest {
         return out
     }
 
-    // ── the architectural claim: adjacency, not sequence ─────────────────────
-
     @Test
     fun otherPanelInterleaved_doesNotBreakTheParagraph() {
-        // A three-line paragraph on the right, with a left-hand panel whose
-        // lines interleave in top-sort order. The production walk compares
-        // against a globally sorted list; a nearest-neighbour graph does not
-        // see the other panel at all because it is not the paragraph's
-        // neighbour. Shape taken from Screenshot_20260721-211150.
+        // A left-hand panel's lines interleave with a three-line paragraph in top-sort order; a nearest-neighbour graph
+        // doesn't see the other panel at all. Shape from Screenshot_20260721-211150.
         val regions = listOf(
             line("Fleeting moments from any point", 929, 842, 1632, 872),
             line("Consumables", 180, 852, 475, 889),
@@ -76,12 +65,8 @@ class FlowGraphStrategyTest {
         )
     }
 
-    // ── rows ─────────────────────────────────────────────────────────────────
-
-    // Two neighbouring speech bubbles of an English comic page, as the Thor's
-    // Paddle column read them on 2026-11-19 (1080 px wide capture). They sit
-    // half a line out of step, and the lettering's leading is tighter than its
-    // glyph boxes, so stacked lines overlap on the cross axis.
+    // Two neighbouring speech bubbles of an English comic page (1080 px capture): half a line out of step, with leading
+    // tighter than the glyph boxes, so stacked lines overlap on the cross axis.
     private val bubbleRight = listOf(
         line("AS A", 718, 501, 765, 520),
         line("FELLOW", 704, 518, 777, 539),
@@ -101,11 +86,8 @@ class FlowGraphStrategyTest {
 
     @Test
     fun stackedLines_bridgedByANeighbouringBlock_stayTwoRows() {
-        // `I CAN` straddles `MEMBER OF` and `A CLAN`. Banding the frame put all
-        // three in one band, and the two stacked lines, which overlap along the
-        // text, came out as ONE row twice a line thick; the rhythm cut then
-        // split the bubble on both sides of it (five groups for two bubbles).
-        // The list rule is off so that this pins the rows alone.
+        // `I CAN` straddles `MEMBER OF` and `A CLAN`: banding the frame made the two stacked lines one row twice a line
+        // thick, and the rhythm cut split the bubble around it. The list rule is off so this pins the rows alone.
         val g = groupsOf(bubbleRight + bubbleLeft, ctx(screenWidth = 1080f), FlowGraphStrategy(listEnabled = false))
         assertEquals("the right bubble is one block", 1, bubbleRight.map { g[it.text] }.toSet().size)
         assertEquals("the left bubble is one block", 1, bubbleLeft.map { g[it.text] }.toSet().size)
@@ -114,11 +96,8 @@ class FlowGraphStrategyTest {
 
     @Test
     fun fragmentsOfOneLine_joinIntoARow_aWideGapDoesNot() {
-        // The relation is asked of two boxes at a time, and a row is its
-        // connected component: `MULT.` and `per level` are far apart but each
-        // is within 0.6 em of `x0.1`. The value column, several em away, is not.
-        // Given out of order: the row reads along the text whatever order the
-        // recognizer emitted its fragments in.
+        // A row is the connected component of a pairwise relation: `MULT.` and `per level` are far apart but each is
+        // within 0.6 em of `x0.1`; the value column is not. Given out of order: the row reads along the text anyway.
         val regions = listOf(
             line("per level", 295, 100, 430, 130),
             line("Gold", 560, 100, 640, 130),
@@ -134,10 +113,7 @@ class FlowGraphStrategyTest {
 
     @Test
     fun tallBoxBesideStackedLines_isNoRowWithAnyOfThem() {
-        // A rotated tab label down the side of a panel overlaps every line it
-        // passes and sits right beside them. The thickness cap keeps it out of
-        // their rows; without it one tab would chain the whole stack into a
-        // single row.
+        // A rotated tab label overlaps every line it passes; the thickness cap keeps it out of their rows.
         val regions = listOf(
             line("Main Menu", 60, 100, 100, 400),
             line("The first line of the panel", 110, 100, 600, 140),
@@ -152,13 +128,9 @@ class FlowGraphStrategyTest {
         assertTrue("the tab is not in it", g["Main Menu"] != g["The first line of the panel"])
     }
 
-    // ── rhythm ───────────────────────────────────────────────────────────────
-
     @Test
     fun headingAtTheBodysOwnPitch_stillSplits() {
-        // nhk-news-easy: the title sits 56px above a body whose internal pitch
-        // is 56.5px, so no gap rule can separate them. The short-opener rule is
-        // what carries this one.
+        // nhk-news-easy: the title sits 56px above a body whose pitch is 56.5px, so only the short-opener rule splits them.
         val regions = listOf(
             line("NHKやさしいことばニュース", 120, 378, 1108, 422),
             line("ハHやさしいことばニュース」は、日本に住んでいる外国人の皆さんや", 144, 437, 1777, 475),
@@ -173,9 +145,7 @@ class FlowGraphStrategyTest {
 
     @Test
     fun headingRuleDoesNotCascadeDownAGrowingBlock() {
-        // Rows that grow in length: without the cascade guard every row in turn
-        // is "short against the block below" and the block shreds row by row.
-        // This is what took the corpus's Arabic seed from SPLIT to PASS.
+        // Rows that grow in length: without the cascade guard each is "short against the block below" and the block shreds.
         val regions = listOf(
             line("Short first", 100, 100, 400, 130),
             line("A somewhat longer second line", 100, 140, 800, 170),
@@ -191,8 +161,6 @@ class FlowGraphStrategyTest {
             g["An even longer third line here now"], g["And the longest fourth line of them all"],
         )
     }
-
-    // ── text evidence ────────────────────────────────────────────────────────
 
     @Test
     fun quotedOptions_eachRowClosed_explodeIntoChoices() {
@@ -235,22 +203,17 @@ class FlowGraphStrategyTest {
         )
     }
 
-    // ── list rule: centred lettering ─────────────────────────────────────────
-
     @Test
     fun centredBubble_holdingNeitherMargin_isNotARaggedMenu() {
-        // Six centred rows hold neither margin, which is all the ragged path
-        // asks. `TAKE.` closes a sentence, so the title-case path is out of it
-        // and this pins the ragged path alone. Before: six groups.
+        // Six centred rows hold neither margin, which is all the ragged path asks; `TAKE.` closes a sentence, so this
+        // pins the ragged path alone.
         val g = groupsOf(bubbleLeft, ctx(screenWidth = 1080f))
         assertEquals("a centred bubble is one block", 1, g.values.toSet().size)
     }
 
     @Test
     fun centredAllCapsLettering_isNotAColumnOfCommands() {
-        // Four rows, under the ragged path's floor of five, so this pins the
-        // title-case path alone: every row of all-caps lettering opens with a
-        // capital and none closes a sentence. Before: four groups.
+        // Four rows, under the ragged path's floor of five, so this pins the title-case path alone.
         val g = groupsOf(bubbleRight.take(4), ctx(screenWidth = 1080f))
         assertEquals("centred all-caps lettering is one block", 1, g.values.toSet().size)
     }
@@ -275,11 +238,8 @@ class FlowGraphStrategyTest {
 
     @Test
     fun allCapsLabels_sharingTheirStartEdge_areStillAColumnOfCommands() {
-        // Labels of one width share a centre line AND a start edge. Centred
-        // means the centre line alone, so this is a label column and its
-        // capitals stay evidence. Abstaining on every all-caps stack cost seven
-        // HP / MP stacks on the corpus's Paddle column. Packed tighter than an
-        // em so that the spacious path is out of it.
+        // Labels of one width share a centre line AND a start edge, so this is a label column and its capitals stay
+        // evidence. Packed tighter than an em so the spacious path is out of it.
         assertExplodedByTheListRule(
             listOf(
                 line("HP", 100, 100, 160, 130),
@@ -319,14 +279,10 @@ class FlowGraphStrategyTest {
         )
     }
 
-    // ── shell parity ─────────────────────────────────────────────────────────
-
     @Test
     fun sourceScriptFilter_runsOnTheBlock_notTheExplodedRows() {
-        // A numeric HUD row inside an otherwise source-language menu survives,
-        // because the filter asks the question of the BLOCK before any list
-        // split — the same point DefaultGroupingStrategy applies it. Filtering
-        // per exploded row instead dropped 11 such lines across 8 cells.
+        // A numeric HUD row inside a source-language menu survives: the filter asks the question of the BLOCK before the
+        // list split, as DefaultGroupingStrategy does.
         val regions = listOf(
             line("Items", 100, 100, 260, 140),
             line("107/113", 100, 180, 260, 220),
@@ -353,13 +309,9 @@ class FlowGraphStrategyTest {
         assertTrue(FlowGraphStrategy().group(emptyList(), ctx()).isEmpty())
     }
 
-    // ── RTL ──────────────────────────────────────────────────────────────────
-
     @Test
     fun rtlBlock_alignedOnItsRightMargin_staysMerged() {
-        // Arabic wraps toward the LEFT, so the rows share a RIGHT start edge and
-        // ragged left ends. Judged in start/end terms this is an ordinary block;
-        // judged in left/right it is not.
+        // Arabic wraps toward the LEFT, so rows share a RIGHT start edge: an ordinary block in start/end terms only.
         val regions = listOf(
             line("النظام الانتخابي والاستفتاءات", 900, 400, 1500, 440),
             line("الانتخابات غير المباشرة", 1050, 450, 1500, 490),
@@ -371,12 +323,10 @@ class FlowGraphStrategyTest {
 
     @Test
     fun defaultConstruction_isTheShippingConfiguration() {
-        // The kdoc's numbers describe FlowGraphStrategy() with no arguments.
-        // If a default moves, the measurements stop describing the code.
+        // The kdoc's numbers describe FlowGraphStrategy() with no arguments; if a default moves they stop being true.
         val s = FlowGraphStrategy()
         assertEquals("flowgraph", s.name)
-        // A vertical pair far off any rhythm must still merge, which is only
-        // true while rhythmVertical is OFF by default.
+        // A vertical pair far off any rhythm merges only while rhythmVertical is OFF by default.
         val cols = listOf(
             line("いやいや", 587, 730, 608, 900, TextOrientation.VERTICAL),
             line("ウチが住んでるのに", 547, 732, 570, 948, TextOrientation.VERTICAL),

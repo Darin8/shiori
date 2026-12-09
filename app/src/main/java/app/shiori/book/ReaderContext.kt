@@ -3,11 +3,9 @@ package app.shiori.book
 import app.shiori.layout.Sentences
 
 /**
- * The book text sent along as context when the reader translates a sentence or a selection: what comes before it,
- * so a line like 「いつもどおりと思っちゃってる」 can be read with the lines it refers to.
- *
- * The page sends up to 400 characters before the tapped block ("\n" between blocks); this keeps the last
- * [MAX_CONTEXT] of the text before the sentence and starts it at a sentence boundary, so it never opens mid-sentence.
+ * The book text sent as context when the reader translates a sentence or selection: the text before it.
+ * The page sends up to 400 characters before the tapped block; this keeps the last [MAX_CONTEXT] and starts it at a
+ * sentence boundary.
  */
 object ReaderContext {
     const val MAX_CONTEXT = 200

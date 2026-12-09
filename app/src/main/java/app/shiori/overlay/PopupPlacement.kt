@@ -46,10 +46,9 @@ fun placePopup(
 }
 
 /**
- * Most height (px) a popup next to [word] may take without covering the word or leaving the frame: the larger of the
- * free bands above and below it ([placePopup] then puts it below, else above). When both bands are under [minBand] the
- * popup goes beside the word, so only the frame limits it. Depends only on the word, never on the popup, so it is
- * stable while the popup's own height changes.
+ * Most height (px) a popup next to [word] may take without covering the word or leaving the frame: the larger free band
+ * above or below it, or the whole frame when both are under [minBand]. Depends only on the word, so it stays stable
+ * while the popup's own height changes.
  */
 fun popupHeightCap(frameH: Int, word: Box, margin: Int = POPUP_MARGIN_PX, gap: Int = GAP_PX, minBand: Int = MIN_BAND_PX): Int {
     val below = (frameH - margin - (word.bottom + gap)).toInt()
@@ -62,9 +61,8 @@ fun popupHeightCap(frameH: Int, word: Box, margin: Int = POPUP_MARGIN_PX, gap: I
 data class Leader(val x1: Float, val y1: Float, val x2: Float, val y2: Float)
 
 /**
- * Line from the popup edge facing [word] to the word's nearest edge: popup below the word -> popup top to word bottom,
- * above -> popup bottom to word top, right/left likewise horizontally. The line sits over the word where the two
- * overlap along the shared axis, kept [inset] away from the popup's corners; null when the boxes overlap on both axes.
+ * Line from the popup edge facing [word] to the word's nearest edge, kept [inset] from the popup's corners; null when
+ * the boxes overlap on both axes.
  */
 fun leaderLine(popup: Box, word: Box, inset: Float = 14f): Leader? {
     fun along(pLo: Float, pHi: Float, wLo: Float, wHi: Float): Float {
@@ -122,10 +120,9 @@ data class PopupPlacement(val pos: PopupPos, val maxHeight: Int?)
 const val MIN_BAND_PX = 160
 
 /**
- * Places the popup so it does not cover the OCR text: [text] is the bounding union of every line. The card goes in the
- * larger free vertical band (above or below the whole block), horizontally centred on [word] and clamped on screen.
- * When the card is taller than that band, [PopupPlacement.maxHeight] is the band height so the glossary scrolls
- * inside it. If the larger band is under [minBand], falls back to [placePopup].
+ * Places the popup clear of the OCR text: [text] is the union of every line. The card goes in the larger free vertical
+ * band, centred on [word] and clamped; if it is taller, [PopupPlacement.maxHeight] is the band height so the glossary
+ * scrolls. Falls back to [placePopup] when the band is under [minBand].
  */
 fun placePopupClear(
     frameW: Int, frameH: Int, word: Box, text: Box, popupW: Int, popupH: Int,

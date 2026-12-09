@@ -28,9 +28,8 @@ import app.shiori.ui.dpRound
 import java.io.File
 
 /**
- * Draws OCR boxes over the latest captured frame; stored per package (see [serializeRegions]).
- * Touch a box to select it (accent highlight) and drag to move it; drag a corner or edge of the selected box to
- * resize; drag on empty space to draw a new one. Delete removes only the selected box, Clear removes all.
+ * Draws OCR boxes over the latest captured frame, stored per package (see [serializeRegions]). Touch a box to select
+ * and drag it; drag a handle to resize; drag on empty space to draw a new one.
  */
 class RegionActivity : Activity() {
     private companion object { const val HANDLE_RADIUS_DP = 22f } // 44dp touch target per handle
@@ -93,7 +92,6 @@ class RegionActivity : Activity() {
             }
             selected?.let {
                 val r = viewRect(regions[it], k)
-                // 14dp dots; the touch target is 44dp (HANDLE_RADIUS_DP).
                 for (px in floatArrayOf(r.left, r.right)) for (py in floatArrayOf(r.top, r.bottom)) {
                     c.drawCircle(px, py, 7 * d, handleBg); c.drawCircle(px, py, 7 * d, handleRing)
                 }
@@ -171,7 +169,6 @@ class RegionActivity : Activity() {
             else prefs.edit().putString(key, serializeRegions(drag.regions)).apply()
             finish()
         }
-        // Delete is always on screen; dimmed until a box is selected.
         val refresh = {
             val on = drag.selected != null
             delete.alpha = if (on) 1f else 0.4f

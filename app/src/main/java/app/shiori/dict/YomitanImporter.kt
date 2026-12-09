@@ -21,9 +21,8 @@ private val META_BANK = Regex("""term_meta_bank_\d+\.json""")
 private val TAG_BANK = Regex("""tag_bank_\d+\.json""")
 
 /**
- * Imports a Yomitan dictionary zip (format 3) and returns its title from index.json.
- * The zip is spooled to a temp file so entry order does not matter; bank files are parsed one at a
- * time, never the whole dictionary. Re-importing a title replaces its rows.
+ * Imports a Yomitan dictionary zip (format 3) and returns its title from index.json. The zip is spooled to a temp
+ * file and bank files are parsed one at a time. Re-importing a title replaces its rows.
  */
 @OptIn(ExperimentalSerializationApi::class)
 fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
@@ -39,8 +38,7 @@ fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
             val hasTerms = banks.any { TERM_BANK.matches(it.substringAfterLast('/')) }
             val hasMeta = banks.any { META_BANK.matches(it.substringAfterLast('/')) }
             val sqlite = db.db
-            // One transaction: on any failure everything rolls back, so a failed import leaves no partial
-            // rows and a failed re-import keeps the old dictionary. The dicts row is written last.
+            // One transaction: a failed import leaves no partial rows and a failed re-import keeps the old dictionary.
             sqlite.beginTransaction()
             try {
                 // A re-import keeps the dictionary's enabled flag and place in the order.

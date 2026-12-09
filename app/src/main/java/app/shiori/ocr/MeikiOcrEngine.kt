@@ -117,8 +117,7 @@ class MeikiOcrEngine(private val context: Context) : OcrEngine {
         sessions.det.close(); sessions.rec.close(); sessions.vrec.close()
     }
 
-    // ---- detection (reference: _preprocess_for_detection, _run_detection_inference,
-    // _postprocess_detection_results)
+    // ---- detection (reference: _preprocess_for_detection, _run_detection_inference, _postprocess_detection_results)
 
     private fun detect(img: Bitmap, confThreshold: Float): List<Det> {
         val wo = img.width
@@ -176,8 +175,7 @@ class MeikiOcrEngine(private val context: Context) : OcrEngine {
         }
     }
 
-    // ---- recognition (reference: _process_recognition_pipeline, _preprocess_for_recognition,
-    // _postprocess_recognition_results)
+    // ---- recognition (reference: _process_recognition_pipeline, _preprocess_for_recognition, _postprocess_recognition_results)
 
     /** Recognises the boxes at [indices] in one orientation and stores the accepted characters in [results]. */
     private fun recognise(

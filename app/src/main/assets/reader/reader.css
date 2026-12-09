@@ -1,7 +1,6 @@
 /*
- * Shiori reader. Book typography follows ッツ Ebook Reader (ttsu, BSD-3-Clause; see ttu-css.js for the licence):
- * the book's own stylesheets apply, cleaned and scoped by ttsu's formatter, with ttsu's reader rules over them and
- * its defaults (20px, line height 1.65, no forced justification or indent). Colours are Shiori's Sumi roles (dark and light), shared with the app (ui/Sumi.kt).
+ * Shiori reader. Book typography follows ッツ Ebook Reader (ttsu, BSD-3-Clause; see ttu-css.js for the licence): the
+ * book's stylesheets run through ttsu's formatter, with its reader rules and defaults. Colours are Shiori's Sumi roles.
  */
 :root {
   /* Colour roles: the same values as Sumi.DARK (:root) and Sumi.LIGHT (body.light) in ui/Sumi.kt; TokensTest checks them. */

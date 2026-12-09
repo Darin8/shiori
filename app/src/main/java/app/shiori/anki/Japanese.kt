@@ -57,9 +57,8 @@ private fun prolongedHiragana(previous: Char): Char? = when (KANA_TO_VOWEL[previ
 }
 
 /**
- * Yomitan's katakana to hiragana (for card readings): ー becomes the vowel kana of the kana before it unless
- * [keepProlongedSoundMarks], and ヵ and ヶ are left alone. Not the same as the lookup's [app.shiori.dict.toHiragana],
- * which keeps ー and converts ヵ and ヶ; the two must not be merged.
+ * Yomitan's katakana to hiragana (for card readings): ー becomes the vowel kana before it unless
+ * [keepProlongedSoundMarks], and ヵ and ヶ are left alone. Differs from the lookup's [app.shiori.dict.toHiragana]; don't merge.
  */
 internal fun convertKatakanaToHiragana(text: String, keepProlongedSoundMarks: Boolean = false): String {
     val out = StringBuilder()

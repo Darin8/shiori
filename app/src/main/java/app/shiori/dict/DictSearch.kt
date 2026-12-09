@@ -41,21 +41,15 @@ data class SearchHit(
 }
 
 /**
- * Weights of the combined ranking score (all integers; a hit's [SearchHit.rank] is their sum, higher is better):
+ * Weights of the combined ranking score; a hit's [SearchHit.rank] is their sum, higher is better:
+ * `rank = max(japanese, english) + COMMON_WEIGHT * commonPoints + (BOTH_WAYS_BONUS if matched both ways)`.
+ * english is `-LEVEL_PENALTY[glossLevel] - VERB_MISMATCH`, plus PRIMARY_BONUS for level 0 with commonPoints >= PRIMARY_MIN_COMMON;
+ * japanese is PRIMARY_BONUS for an exact headword/reading, else -DEINFLECTED_PENALTY or -PREFIX_PENALTY.
  *
- *     rank = max(japanese, english) + COMMON_WEIGHT * commonPoints + (BOTH_WAYS_BONUS if matched both ways)
- *
- * english = -LEVEL_PENALTY[glossLevel] - VERB_MISMATCH (a "to x" query matching a gloss that is not a verb gloss)
- *           + PRIMARY_BONUS (only for level 0 and a word that is common enough: commonPoints >= PRIMARY_MIN_COMMON)
- * japanese = PRIMARY_BONUS for an exact headword/reading, -DEINFLECTED_PENALTY for a deinflected form, -PREFIX_PENALTY for a prefix
- *
- * commonPoints (0..6): the rank in an installed frequency dictionary on a log scale (<=1k 6, <=5k 5, <=20k 4, <=50k 3,
- * else 2; a word the list lacks counts at most 2); without one the JMdict priority of the best spelling (common 4,
- * somewhat common 3, ordinary 1, rare 0). The numbers were fitted against jisho.org's top results for the queries in
- * jisho-ranking.json (random search on the English queries, then rounded): jisho puts the primary meaning first and weighs
- * commonness heavily, so a common word with a weaker match (3 points of commonness = 9) beats a rare word with a
- * better one, but a common word whose first gloss is the query gets PRIMARY_BONUS on top. The penalties for prefix and
- * deinflected matches exceed the largest commonness spread so Japanese queries are ordered by match kind first.
+ * commonPoints (0..6) is the rank in an installed frequency dictionary on a log scale (<=1k 6, <=5k 5, <=20k 4, <=50k 3,
+ * else 2), or without one the JMdict priority (common 4, somewhat common 3, ordinary 1, rare 0). The weights were fitted
+ * to jisho.org's top results in jisho-ranking.json; the prefix and deinflection penalties exceed the largest commonness
+ * spread so Japanese queries order by match kind first.
  */
 object Ranking {
     /** Penalty per [glossLevel]: 0 primary, 1 other gloss of sense 1, 2 exact in sense 2-3, 3 exact later, 4/5 whole words in sense 1/later, 6 loose, 7 prefix. */
@@ -233,9 +227,8 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
         sqlite.rawQuery("SELECT 1 FROM meta WHERE mode = 'freq' LIMIT 1", null).use { it.moveToFirst() }
 
     /**
-     * Ranked results for [query], at most [limit]. Japanese (or mixed) text searches headwords and readings including
-     * deinflected forms, then prefixes; Latin text searches the romaji reading as Japanese and, when [englishReady]
-     * (the full-text index is built), the definitions, and merges both lists by the same keys.
+     * Ranked results for [query], at most [limit]. Japanese or mixed text searches headwords and readings (deinflected
+     * forms, then prefixes); Latin text searches the romaji reading and, when [englishReady], the definitions.
      */
     fun search(
         query: String,
@@ -321,8 +314,7 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
             }
         }
 
-        // Hits: every group gets a provisional score from what the match itself knows; the leading ones are then completed
-        // with the whole word (its main spelling, other spellings, best priority, frequency) and scored for real.
+        // Every group gets a provisional score; the leading ones are completed with their whole word and rescored.
         val hasFreq = hasFrequencies()
         fun hitOf(g: Group, info: WordInfo?): SearchHit? {
             val jp = g.jpKind
@@ -355,10 +347,9 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
     private class WordInfo(val main: Row, val spellings: List<String>, val best: Int, val freq: Int?)
 
     /**
-     * The entry behind a group: its rows are consecutive in the table (one per spelling and sense), so the neighbours of
-     * a matched row by rowid are found without an index. The main spelling is the first listed one (lowest rowid);
-     * spellings marked irregular (score far below) are not offered as "also written". Frequency: the best rank over
-     * the spellings (and kana readings) in the first frequency dictionary that lists the word, honouring readings.
+     * The entry behind a group. Its rows are consecutive (one per spelling and sense), so neighbours of a matched row
+     * by rowid are found without an index. Irregular spellings are not offered as "also written"; frequency is the best
+     * rank over the spellings and readings in the first frequency dictionary that lists the word.
      */
     private fun wordInfo(g: Group, hasFreq: Boolean): WordInfo? {
         val any = g.anyRow ?: return null

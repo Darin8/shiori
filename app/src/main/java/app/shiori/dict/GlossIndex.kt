@@ -41,10 +41,9 @@ internal class GlossIndexWriter(sqlite: SQLiteDatabase) : Closeable {
 }
 
 /**
- * Fills the full-text table for the rows that existed when the database was upgraded. The work is resumable (progress
- * is stored in `gloss_backfill` in the same transactions as the index rows) and done once: when the row is gone the
- * index is complete. [percent] is -1 until checked, 0..99 while building and 100 when ready. [start] runs the build in
- * [scope] (the app scope: it outlives screens) on [dispatcher], by default one low-priority thread of its own.
+ * Fills the full-text table for rows that existed when the database was upgraded. Resumable (progress is stored in
+ * `gloss_backfill` in the same transactions as the index rows). [percent] is -1 until checked, 0..99 while building,
+ * 100 when ready. [start] runs the build in [scope] (the app scope) on [dispatcher].
  */
 class GlossIndexer(
     private val dictionaryDb: DictionaryDb,

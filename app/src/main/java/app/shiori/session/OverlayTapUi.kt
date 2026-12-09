@@ -135,9 +135,8 @@ class OverlayTapUi(
     }
 
     /**
-     * Translates the text block the tapped line belongs to (the whole dialogue box or bubble, grouped the way
-     * PlayTranslate does it; see [TextBlocks]) and shows it under the entry. Recent translations go along as context.
-     * Off unless an engine is set up; re-tapping the same block hits the translation cache.
+     * Translates the text block the tapped line belongs to (grouped as in [TextBlocks]) and shows it under the entry,
+     * with recent translations as context. Off unless an engine is set up; the translation cache serves a re-tap.
      */
     private fun translate(p: EntryPopup, lines: List<OcrLine>, lineIndex: Int, frameWidth: Int) {
         if (!translation.settings.showInPopup) return

@@ -5,53 +5,20 @@ package app.shiori.layout
 import java.text.Normalizer
 
 /**
- * Predicted glyph-tight coverage of a line from its TEXT — the content-noise
- * corrector for the scale gate.
+ * Predicted glyph-tight coverage of a line from its text, correcting the scale gate's line-box cross extent for content
+ * (a Latin row with a descender measures ~1.3x one without, overlapping the 1.3-1.5x band real headings occupy).
+ * One global codepoint table of generic font-metric priors, medians over 9 system fonts (2026-07-25 sweep); the source
+ * of record is `scripts/char_norm_report.py`.
  *
- * The gate's raw statistic is line-box cross extent, which tracks the line's
- * content, not just its font size: a Latin row with a descender measures ~1.3×
- * one without, same font, and that variance overlaps the 1.3–1.5× band real
- * headings occupy, so no cap can separate them (2026-07-24 corpus analysis;
- * `scripts/char_norm_report.py` is the host-side twin of this table and the
- * numbers' source of record). This object predicts, per line, how much of the
- * font's design space the text can reach — "p" drops below the baseline, "b"
- * rises above x-height, CJK fills the em box — so the gate can divide the
- * measured extent by the predicted coverage and compare font-size estimates
- * instead of content-skewed boxes.
+ * Unmapped scripts, unmapped characters and unknown combining marks give null ("no prediction"): callers fall back to
+ * the raw statistic and must accept predictions permissively only, half-blended with a raw ceiling (see
+ * [LayoutAnalyzer.blendedSizeRatio]), because stylized game fonts can defeat the prior.
  *
- * ## Contract
- *
- * ONE global codepoint table — typographic facts, never per-language tuning.
- * Scripts not mapped yet (Arabic, Thai, Devanagari…) return null, as does any
- * line containing an unmapped character: null means "no prediction", and the
- * caller falls back to the raw statistic. The values are generic font-metric
- * priors MEASURED as medians over 9 system fonts (2026-07-25 sweep: x-height
- * 0.575, identical for Latin and Cyrillic; caps 0.755; ascenders 0.80;
- * descenders 0.22); residual font-to-font spread ~8%, against the ~31%
- * content error of the raw box. Stylized game fonts can still reassign
- * classes outright (a RU pixel font draws в ascender-tall; JA handwriting
- * fonts vary per glyph) — that residual is why consumers HALF-BLEND this
- * prediction and cap its authority with a raw ceiling; see
- * [LayoutAnalyzer.blendedSizeRatio].
- * That residual is why consumers must use predictions PERMISSIVELY ONLY —
- * accept when raw OR normalized clears the cap — so a font that defeats the
- * prior (pixel fonts box everything out) degrades to raw behavior instead of
- * splitting same-font text. Measured on the 79-seed corpus: rescues 7 of the
- * bare cap's 15 wrong blocks, at 2 should-split rescues, both RU, one of them
- * a same-font pair the raw gate split by accident.
- *
- * ## Known sharp edges (each cost a wrong result before it was handled)
- *
- * - NFD splits が into か + U+3099, and the kana voicing mark is INSIDE the em
- *   box. Treating it as an above-accent inflated every dakuten-bearing line
- *   and manufactured rescues for the JA speaker-name-tag enemy pairs. Only
- *   marks that render above (ccc 230) or below (220/202) extend coverage;
- *   kana voicing (8) and the Vietnamese horn (216) do not.
- * - An UNKNOWN combining mark makes the line ineligible rather than being
- *   skipped: Thai stacked vowels reach outside the base's span, so ignoring
- *   them would produce confident wrong predictions for a whole script.
- * - Lines of only thin/hanging ink (`ーーー` separators, `...`) have no
- *   baseline-anchored span to predict — ineligible, not zero.
+ * Sharp edges:
+ * - NFD splits が into か + U+3099, and the kana voicing mark is inside the em box: only marks that render above
+ *   (ccc 230) or below (220/202) extend coverage.
+ * - An unknown combining mark makes the line ineligible: Thai stacked vowels reach outside the base's span.
+ * - Lines of only thin/hanging ink (`ーーー`, `...`) have no baseline-anchored span: ineligible, not zero.
  */
 internal object CharClassCoverage {
 
@@ -71,9 +38,7 @@ internal object CharClassCoverage {
     private const val SMALL_KANA_BOT = 0.08
     private const val SMALL_KANA_WIDTH = 0.80
 
-    /** (top, bottom) in em units above/below the baseline; [core] = baseline-
-     *  anchored ink that can carry a line's prediction (thin/hanging marks
-     *  can't — a line needs at least one core glyph to be eligible). */
+    /** (top, bottom) in em units above/below the baseline; [core] is baseline-anchored ink (a line needs one core glyph to be eligible). */
     private class Metrics(val top: Double, val bot: Double, val core: Boolean)
 
     private val LATIN_X = "acemnorsuvwxz".toSet()
@@ -112,11 +77,9 @@ internal object CharClassCoverage {
         m
     }
 
-    // Combining marks by where they render, ported from canonical combining
-    // classes (above = 230, below = 220, attached-below = 202). Marks that
-    // stay inside the base's box — kana voicing U+3099/A (class 8), the
-    // Vietnamese horn U+031B (216) — are listed to be IGNORED; any mark in
-    // none of the three sets makes the line ineligible (see class kdoc).
+    // Combining marks by render position (canonical combining classes: above 230, below 220, attached-below 202).
+    // Marks inside the base's box (kana voicing class 8, Vietnamese horn 216) are ignored; any other mark makes the
+    // line ineligible.
     private val MARKS_ABOVE = ((0x0300..0x0315) + (0x0340..0x0344)).map { it.toChar() }.toSet()
     private val MARKS_BELOW = ((0x0316..0x0319) + (0x031C..0x0333) + (0x0339..0x033C) +
         (0x0347..0x0349) + listOf(0x034D, 0x034E) + (0x0353..0x0356) +
@@ -130,9 +93,7 @@ internal object CharClassCoverage {
 
     private fun isKana(cp: Int): Boolean = cp in 0x3040..0x309F || cp in 0x30A0..0x30FF
 
-    /** Metrics for a base (non-combining) codepoint, or null when unmapped.
-     *  Order matters: PUNCT catches ー/・ before the kana range does, and the
-     *  CJK bracket set catches （） before the fullwidth-ASCII fold. */
+    /** Metrics for a base codepoint, or null when unmapped. PUNCT is checked before kana (ー/・) and CJK brackets before the fullwidth-ASCII fold. */
     private fun baseMetrics(cp: Int): Metrics? {
         if (cp > 0xFFFF) {
             return if (isCjkFull(cp)) Metrics(CJK_TOP, CJK_BOT, core = true) else null
@@ -187,19 +148,12 @@ internal object CharClassCoverage {
     private fun isSpace(ch: Char): Boolean =
         Character.isWhitespace(ch) || Character.isSpaceChar(ch)
 
-    /**
-     * Predicted vertical coverage span (em units, ascent + descent the text
-     * can reach) for a HORIZONTAL line, or null when the line is ineligible:
-     * any unmapped character or unknown mark, or no baseline-anchored core
-     * glyph. Combining marks above/below (NFD) extend the preceding base, so
-     * accented Latin and Vietnamese stacks price in.
-     */
+    /** Predicted vertical coverage (em units) of a horizontal line, or null when ineligible (unmapped character, unknown mark or no core glyph). */
     fun lineCoverage(text: String): Double? {
         val nfd = Normalizer.normalize(text, Normalizer.Form.NFD)
         var top = 0.0
         var bot = 0.0
         var nCore = 0
-        // Pending base char, mutable under its trailing marks.
         var curTop = 0.0
         var curBot = 0.0
         var curCore = false
@@ -247,13 +201,7 @@ internal object CharClassCoverage {
         return top + bot
     }
 
-    /**
-     * Predicted ink WIDTH (em units) for a VERTICAL column — the cross axis
-     * there is width, where the height-class model does not apply. Full-width
-     * CJK fills the em, small kana are narrower, centered thin marks carry no
-     * width claim, and any non-CJK content (rotated/upright Latin) is not
-     * modelled → null.
-     */
+    /** Predicted ink width (em units) of a vertical column, or null for non-CJK content, which is not modelled. */
     fun columnCoverage(text: String): Double? {
         var width = 0.0
         var nCore = 0
@@ -262,7 +210,6 @@ internal object CharClassCoverage {
             val cp = text.codePointAt(i)
             i += Character.charCount(cp)
             if (cp > 0xFFFF) {
-                // Supplementary plane: only Ext-B+ ideographs are modelled.
                 if (isCjkFull(cp)) { width = maxOf(width, 1.0); nCore++ } else return null
                 continue
             }

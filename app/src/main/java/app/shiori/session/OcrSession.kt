@@ -140,8 +140,8 @@ class OcrSession(
                 // One failed tick (windows, PackageManager, UI) never ends the loop.
                 try {
                     val pkg = focused()
-                    // The gate stays hidden while bound to another package and only a pass rebinds it: a game focused
-                    // after a different one must rebind here, or the loop sees "hidden" forever and never reads it.
+                    // Only a pass rebinds the gate to a new package; a game focused after another must rebind here, or
+                    // the loop sees "hidden" forever.
                     if (pkg != null && hidden() && !ui.popupOpen) onGame(pkg)
                     when {
                         pkg == null || hidden() -> skipTick("away")
@@ -234,8 +234,7 @@ class OcrSession(
             // A live pass that found the same text (boxes within a few px) leaves the overlay untouched: no window churn.
             val same = fake == null && !manual && sameContent(shownLines, lines)
             if (!same) ui.update(frame, lines) {
-                // A refused update means the layer does not hold these lines, so the next pass must push its own
-                // even when they look the same.
+                // A refused update means the layer doesn't hold these lines, so the next pass must push its own even when they look the same.
                 mayShow(startEpoch, fake != null).also { if (!it) shownLines = emptyList() }
             }
             if (fake == null) shownLines = lines

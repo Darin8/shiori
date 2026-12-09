@@ -1,23 +1,9 @@
 /*
- * Shiori reader. The app serves the book at BOOK_BASE and this page from assets; it calls Reader.init(...) once and
- * Reader.next()/prev()/highlight()/clearHighlight() afterwards. Everything the app needs back goes through
- * window.ShioriBridge (an @JavascriptInterface): ready, tap, progress (= save bookmark), saveSettings, close, bars,
- * picking, haptic, translateWith, copyText.
- *
- * The whole book is one continuous scroll, like ッツ Ebook Reader: init fetches every spine item and appends them all to
- * #content, each in a <div class="ttu-chapter" data-chapter="i"> around ttsu's html/body wrappers. Swipes scroll freely
- * through the book (vertical text scrolls horizontally, right to left); next()/prev() move one screen less a line.
- * Contents, chapter buttons, links and goTo() scroll within the document instead of loading anything.
- *
- * Book styling follows ッツ Ebook Reader: the book's stylesheets are combined and run through ttsu's formatter
- * (ttu-css.js). Bookmarks follow ttsu too: the bookmark is where the book reopens; the 栞 button sets it, and auto
- * bookmark sets it once the reader has stopped (no scrolling for a moment, no finger down) and left the page alone for
- * a few seconds. A ribbon in the page margin marks the bookmarked character.
- *
- * A position is (chapter, offset): the chapter is the spine index, the offset counts characters in that chapter's
- * text with ruby readings (<rt>, <rp>) left out, measured inside its .ttu-chapter element, so it survives font, size
- * and direction changes. The current chapter (bars, contents) is the chapter of the first visible character. The
- * counter at the bottom right shows explored / total characters counted by ttsu's rule (see countChars).
+ * Shiori reader. The whole book is one continuous scroll, like ッツ Ebook Reader (ttsu): init fetches every spine item
+ * into #content, one <div class="ttu-chapter"> each, and vertical text scrolls horizontally, right to left.
+ * A position is (chapter, offset): the spine index and a character offset into that chapter's ruby-free text.
+ * The bookmark is where the book reopens, set by the 栞 button or by auto bookmark once the reader stops.
+ * The app calls Reader.init(...) and the Reader.* functions below; the page calls back through window.ShioriBridge.
  */
 (function () {
   'use strict';
@@ -48,8 +34,6 @@
     lastTap: null, // { block, index }
     bookmark: null, // { chapter, offset }
   };
-
-  // ── text model ────────────────────────────────────────────────────────────
 
   /** Text nodes under [root] in document order, without ruby readings. */
   function textNodes(root) {
@@ -99,8 +83,7 @@
 
   /*
    * Character counting is ported from ッツ Ebook Reader's get-character-count (BSD-3-Clause, Copyright (c) 2026
-   * ッツ Reader Authors): only Japanese characters, digits and letters count; punctuation, spaces and symbols do not.
-   * Like ttsu we count code points (Array.from). Furigana never reaches this: it works on the ruby-free text.
+   * ッツ Reader Authors): code points of Japanese characters, digits and letters only.
    */
   const NOT_COUNTED = /[^0-9A-Z○◯々-〇〻ぁ-ゖゝ-ゞァ-ヺー０-９Ａ-Ｚｦ-ﾝ\p{Radical}\p{Unified_Ideograph}]+/gimu;
   const countChars = (text) => Array.from(text.replace(NOT_COUNTED, '')).length;
@@ -148,8 +131,6 @@
     const last = c.nodes[c.nodes.length - 1];
     return { node: last, offset: last.data.length };
   }
-
-  // ── chapters ──────────────────────────────────────────────────────────────
 
   function abs(url, against) {
     try { return new URL(url, against).href; } catch (e) { return url; }
@@ -253,8 +234,6 @@
       new Promise((r) => setTimeout(r, 3000)),
     ]);
   }
-
-  // ── geometry and paging ───────────────────────────────────────────────────
 
   const vertical = () => state.settings.vertical;
   const linePx = () => state.settings.fontSize * state.settings.lineHeight;
@@ -379,8 +358,6 @@
     return { chapter: Math.min(state.chapter, Math.max(0, state.chapters.length - 1)), offset: 0 };
   }
 
-  // ── progress and bookmarks ────────────────────────────────────────────────
-
   /** Characters explored (counted before [pos]). */
   function explored(pos) {
     const c = state.chapters[pos.chapter];
@@ -433,9 +410,8 @@
   }
 
   /*
-   * Auto bookmark fires only once the reader has stopped: scrolling (a drag, a fling, the wheel) cancels a running timer at
-   * once, and the timer starts (and the app is told the pending place) only when no scroll event has come for SETTLE_MS
-   * and no finger or mouse button is down. Page turns by tap, key or button jump and count as stopped right away.
+   * Auto bookmark fires only once the reader has stopped: scrolling cancels a running timer, and it starts only when no
+   * scroll event has come for SETTLE_MS and no finger or mouse button is down. Page turns count as stopped at once.
    */
   const SETTLE_MS = 250;
   let autoTimer = 0;
@@ -510,8 +486,6 @@
     scheduleSettle();
   }, { passive: true });
 
-  // ── the bookmark marker ───────────────────────────────────────────────────
-
   const marker = $('bookmark-marker');
   let markerQueued = false;
   /** Re-places the marker at the next frame (one Range rect): after the bookmark moves or anything reflows the text. */
@@ -538,11 +512,7 @@
     return null;
   }
 
-  /**
-   * The ribbon sits in the margin before the bookmarked character: above its column (vertical) or left of its line
-   * (horizontal), inside the scrolling viewport so it moves with the text. It shrinks with the margin instead of
-   * touching the glyphs.
-   */
+  /** The ribbon sits in the margin before the bookmarked character, inside the scrolling viewport so it moves with the text. */
   function placeMarker() {
     const b = state.bookmark;
     const r = b && state.chapters.length ? bookmarkRect(b.chapter, b.offset) : null;
@@ -563,8 +533,6 @@
   }
   window.addEventListener('resize', queueMarker);
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', queueMarker);
-
-  // ── taps, lookup and highlight ────────────────────────────────────────────
 
   function charRect(node, offset) {
     if (offset < 0 || offset >= node.data.length) return null;
@@ -631,8 +599,6 @@
     if (window.CSS && CSS.highlights) CSS.highlights.delete('shiori-lookup');
   }
 
-  // ── selecting text ────────────────────────────────────────────────────────
-
   // Mirrors Sentences.kt: sentences end at 。！？!? and closing quotes/brackets after them; a line break ends one too. A run
   // of …/‥ ends one only before the end of the text or whitespace (それは……たしかに is one sentence), or after a 。！？ mark.
   const TERMINAL = '。．！？!?…‥';
@@ -680,9 +646,8 @@
   };
 
   /**
-   * The book text before (node, offset), where node is a counted text node: at most CONTEXT_CHARS characters, without
-   * furigana, '\n' between blocks, crossing paragraphs and chapters. Walks backwards and stops once it has enough,
-   * so it costs about CONTEXT_CHARS characters of text whatever the book's size. Only called on a tap.
+   * The book text before (node, offset): at most CONTEXT_CHARS characters, without furigana, '\n' between blocks,
+   * crossing paragraphs and chapters. Walks backwards and stops once it has enough. Only called on a tap.
    */
   function textBefore(node, offset) {
     const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
@@ -735,12 +700,8 @@
     return { block: root, start: a, end: b, range };
   }
 
-  // ── picking sentences ─────────────────────────────────────────────────────
-  //
-  // A long press picks the sentence under the finger and starts pick mode (no native selection: the page keeps
-  // user-select off and the app consumes the long click). While picking, a tap on book text toggles its sentence, a tap
-  // on blank space ends the mode, and a bar at the bottom offers Translate, Copy and ✕. The picks are painted with the
-  // CSS Custom Highlight API, so the text is never touched.
+  // A long press picks the sentence under the finger and starts pick mode (no native selection). A tap on text then
+  // toggles its sentence, a tap on blank space ends the mode. Picks are painted with the CSS Custom Highlight API.
 
   const LONG_PRESS_MS = 400;
   const pick = { items: [], copyTimer: 0, on: false }; // items: [{block, start, end, range}] in document order
@@ -832,8 +793,6 @@
     if (i >= 0 && goToChapter(i, { fragment: frag })) userMoved();
   }
 
-  // ── bars, contents, settings ──────────────────────────────────────────────
-
   const barsShown = () => !$('topbar').classList.contains('hidden');
   function toggleBars(show) {
     const on = show === undefined ? !barsShown() : show;
@@ -857,7 +816,6 @@
     $('next-ch').disabled = state.chapter >= state.spine.length - 1;
   }
 
-  // ── bottom sheets ─────────────────────────────────────────────────────────
   // A sheet is `hidden` (display: none), `open` (shown) or `closing` (sliding out for 200 ms, then hidden again).
 
   const sheetOpen = () => SHEETS.some((id) => { const c = $(id).classList; return !c.contains('hidden') && !c.contains('closing'); });
@@ -1070,8 +1028,6 @@
     if (fwd.includes(e.key)) { e.preventDefault(); next(); }
     else if (back.includes(e.key)) { e.preventDefault(); prev(); }
   });
-
-  // ── entry points for the app ──────────────────────────────────────────────
 
   let initToken = 0;
   window.Reader = {

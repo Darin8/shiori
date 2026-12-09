@@ -63,8 +63,8 @@ import app.shiori.ui.screenMargin
 import kotlinx.coroutines.launch
 
 /**
- * Settings > Dictionaries: enable, order, delete and add. The [dictionaries] repository does the work off the main thread
- * and returns the new list (and a message when it failed, shown as a snackbar); then [onChanged] fires. Deleting asks first, since the file is needed to add the dictionary again.
+ * Settings > Dictionaries: enable, order, delete and add. The [dictionaries] repository works off the main thread and
+ * returns the new list (with a message when it failed, shown as a snackbar), then [onChanged] fires.
  */
 @Composable
 fun DictionaryPage(

@@ -166,8 +166,6 @@ class PopupSnapshotTest {
         File(System.getProperty("popup.out") ?: "build/popup", "popup-owaru.png").let { assertTrue(it.length() > 1000) }
     }
 
-    // ── per-sense dictionaries (one row per sense) ──────────────────────────────────────────────────
-
     private fun senseRow(number: Int, tags: String, vararg lines: String, expr: String = "猫", reading: String = "ねこ"): TermEntry {
         val li = lines.joinToString(",") { """{"tag":"li","content":"$it"}""" }
         val json = """[{"type":"structured-content","content":{"tag":"ul","data":{"content":"glossary"},"content":[$li]}}]"""

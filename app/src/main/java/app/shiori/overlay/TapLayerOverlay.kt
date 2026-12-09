@@ -19,13 +19,12 @@ import app.shiori.ocr.toRectF
 import app.shiori.ocr.Box as FrameBox
 
 /**
- * The invisible tap layer over the running game, built so that touches outside recognised text always reach the
- * window below (game, launcher, recents):
+ * The invisible tap layer over the running game: touches outside recognised text always reach the window below.
  *  - one full-screen NOT_TOUCHABLE window that only draws the highlight;
- *  - one small touchable window per OCR line (line box + slop) that hit-tests taps inside it;
- *  - the popup in its own window, touchable only within its bounds; a tap elsewhere arrives as ACTION_OUTSIDE.
- * All windows are accessibility overlays and never focusable, so the gamepad keeps going to the game.
- * Line windows are reused across refreshes; only changed ones are laid out again. Coordinates are frame pixels.
+ *  - one small touchable window per OCR line (line box + slop) that hit-tests taps;
+ *  - the popup in its own window, touchable only within its bounds (a tap elsewhere arrives as ACTION_OUTSIDE).
+ * All windows are accessibility overlays and never focusable, so the gamepad keeps going to the game. Line windows
+ * are reused across refreshes; only changed ones are laid out again. Coordinates are frame pixels.
  */
 class TapLayerOverlay(
     private val context: Context,
