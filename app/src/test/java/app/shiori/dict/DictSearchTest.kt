@@ -111,7 +111,7 @@ class DictSearchTest {
     @Test fun englishFindsWordsAndOrdersExactGlossFirst() {
         val r = top("cat", 6)
         assertEquals("猫", r.first())
-        // Deliberately changed with the combined ranking: a common word whose gloss contains "cat" may now precede a rarer exact one.
+        // Ranking combines match kind and commonness: a common word whose gloss contains "cat" may precede a rarer exact one.
         assertTrue(top("cat", 50).containsAll(listOf("キャット", "子猫")))
         assertEquals("犬", top("dog").first())
         assertEquals("食べる", top("eat").first())

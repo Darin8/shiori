@@ -871,7 +871,7 @@ async function autoStopTests(browser, label, size) {
       if (window.Reader._state.settings.vertical) v.scrollBy({ left: -120, behavior: 'instant' }); else v.scrollBy({ top: 120, behavior: 'instant' });
     });
     await page.waitForTimeout(80);
-    // (Was: reported while still scrolling. Now the place is reported only once the scroll settles and the finger is up.)
+    // The place is reported only once the scroll settles and the finger is up.
     check(`${label}: nothing is reported while the finger is down and the page is scrolling`, (await page.evaluate(() => window.pend)) === null);
     await page.evaluate(() => document.getElementById('viewport').dispatchEvent(new Event('touchend', { bubbles: true })));
     await page.waitForTimeout(450);

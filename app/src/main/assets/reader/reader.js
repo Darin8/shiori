@@ -506,7 +506,7 @@
       });
     }
     if (Date.now() - lastInput < 1500) userScrolling = true;
-    if (userScrolling) stopAuto(); // the reader is moving: whatever page was about to be bookmarked no longer is
+    if (userScrolling) stopAuto(); // the reader is moving, so the page about to be bookmarked is not the one they stay on
     scheduleSettle();
   }, { passive: true });
 

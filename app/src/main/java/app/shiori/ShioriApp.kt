@@ -15,11 +15,7 @@ class ShioriApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
-        // A download or import killed with the app leaves temp files in the cache; nothing is running yet.
         DictionaryDownloads.deleteStaleTempFiles(cacheDir)
-        // Loads the translation settings and starts listening for changes, as before.
-        container.translation
-        // The on-device translation models are gone; free the space they took (once, off the main thread).
         container.scope.launch(Dispatchers.IO) {
             val freed = ModelCleanup.deleteDownloadedModels(noBackupFilesDir)
             if (freed > 0) Log.i(LOG_TAG, "Deleted old translation models, freed ${freed / 1_000_000} MB")
