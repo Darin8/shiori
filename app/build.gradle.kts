@@ -11,11 +11,41 @@ android {
         applicationId = "app.retromine"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "0.1-dev"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    // Release signing is configured only when all four env vars are set (CI);
+    // otherwise assembleRelease still works and produces an unsigned APK.
+    val signingEnv = listOf(
+        "SIGNING_KEYSTORE_PATH", "SIGNING_STORE_PASSWORD",
+        "SIGNING_KEY_ALIAS", "SIGNING_KEY_PASSWORD",
+    ).associateWith { System.getenv(it).orEmpty() }
+    val hasReleaseSigning = signingEnv.values.all { it.isNotBlank() }
+    if (hasReleaseSigning) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(signingEnv.getValue("SIGNING_KEYSTORE_PATH"))
+                storePassword = signingEnv.getValue("SIGNING_STORE_PASSWORD")
+                keyAlias = signingEnv.getValue("SIGNING_KEY_ALIAS")
+                keyPassword = signingEnv.getValue("SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false // reflection, JNI and ONNX runtime make R8 risky
+            isDebuggable = false
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // The AnkiDroid API artifact ships a lint rule (meant for AnkiDroid itself) that is
+    // fatal and blocks lintVitalRelease; it is irrelevant for this app.
+    lint { disable += "DirectSystemCurrentTimeMillisUsage" }
 
     testOptions { unitTests { isReturnDefaultValues = true; isIncludeAndroidResources = true } }
 
