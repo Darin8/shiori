@@ -2,6 +2,7 @@ package app.shiori.session
 
 import android.graphics.Bitmap
 import android.util.Log
+import app.shiori.LOG_TAG
 import app.shiori.ocr.Box
 import app.shiori.ocr.OcrEngine
 import app.shiori.ocr.OcrLine
@@ -69,7 +70,7 @@ class OcrSession(
     /** True while the game is not in front: no layer, no redraw. */
     private val hidden: () -> Boolean = { false },
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
-    private val log: (String) -> Unit = { Log.i("Shiori", it) },
+    private val log: (String) -> Unit = { Log.i(LOG_TAG, it) },
 ) {
     private enum class Result { Done, Busy, NoFrame, Dropped }
 
@@ -158,7 +159,7 @@ class OcrSession(
                 } catch (x: CancellationException) {
                     throw x
                 } catch (x: Throwable) {
-                    Log.e("Shiori", "live tick failed", x)
+                    Log.e(LOG_TAG, "live tick failed", x)
                 }
             }
         }
@@ -213,7 +214,7 @@ class OcrSession(
             if (startEpoch != epoch) return Result.Dropped
             if (fake == null) onCaptured(frame, pkg)
             if (manual && fake == null) scope.launch(io) {
-                try { onFrame(frame, pkg) } catch (x: Exception) { Log.e("Shiori", "frame save failed", x) }
+                try { onFrame(frame, pkg) } catch (x: Exception) { Log.e(LOG_TAG, "frame save failed", x) }
             }
             val regions = if (fake == null && !whole) region(pkg) else emptyList()
             val soft = if (fake == null) software(frame) else frame
@@ -225,7 +226,7 @@ class OcrSession(
             } catch (x: CancellationException) {
                 throw x
             } catch (x: Exception) {
-                Log.e("Shiori", "OCR failed", x)
+                Log.e(LOG_TAG, "OCR failed", x)
                 emptyList()
             }
             val t2 = now()
@@ -246,7 +247,7 @@ class OcrSession(
         } catch (x: CancellationException) {
             throw x
         } catch (x: Throwable) {
-            Log.e("Shiori", "pass failed", x)
+            Log.e(LOG_TAG, "pass failed", x)
             return Result.Dropped
         } finally {
             busy.set(false)
@@ -263,11 +264,11 @@ class OcrSession(
     } catch (x: CancellationException) {
         throw x
     } catch (x: Throwable) {
-        Log.e("Shiori", "focus read failed", x)
+        Log.e(LOG_TAG, "focus read failed", x)
         null
     }
 
-    /** ML Kit rejects HARDWARE bitmaps; anything not plain ARGB_8888 is copied. */
+    /** OCR engines reject HARDWARE bitmaps; anything not plain ARGB_8888 is copied. */
     private fun software(b: Bitmap): Bitmap =
         if (b.config == Bitmap.Config.ARGB_8888) b else b.copy(Bitmap.Config.ARGB_8888, false)
 }

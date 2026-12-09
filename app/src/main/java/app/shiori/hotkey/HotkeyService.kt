@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import app.shiori.LOG_TAG
 import app.shiori.anki.AnkiAddFlow
 import app.shiori.container
 import app.shiori.prefs.AppPrefs
@@ -43,7 +44,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     /** A throw anywhere in a background job is logged, never fatal to the process. */
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Default +
-            CoroutineExceptionHandler { _, t -> Log.e(TAG, "background job failed", t) },
+            CoroutineExceptionHandler { _, t -> Log.e(LOG_TAG, "background job failed", t) },
     )
     private val main = Handler(Looper.getMainLooper())
     private val foregroundFilter by lazy {
@@ -120,7 +121,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         }
         return when (matcher.onKey(event.action, event.keyCode, event.repeatCount)) {
             Decision.TRIGGER -> {
-                Log.i(TAG, "hotkey trigger")
+                Log.i(LOG_TAG, "hotkey trigger")
                 // Fresh read on the main thread (even with no capture session, so the consent screen can still open).
                 refreshGate("hotkey", force = true)
                 session.onHotkey()
@@ -190,10 +191,10 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             val snap = snapshot()
             tracker.update(snap)
             val becameHidden = gate.refresh(snap)
-            if (debuggable) Log.i(TAG, "gate $why hidden=${gate.hidden} windows: ${describeWindows(snap)}")
+            if (debuggable) Log.i(LOG_TAG, "gate $why hidden=${gate.hidden} windows: ${describeWindows(snap)}")
             if (becameHidden && ::session.isInitialized) session.onAway()
         } catch (x: Exception) {
-            Log.e(TAG, "window refresh failed", x)
+            Log.e(LOG_TAG, "window refresh failed", x)
         }
     }
 
@@ -211,12 +212,12 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             override fun onReceive(c: Context, i: Intent) {
                 if (i.action == DEBUG_STOP) {
                     // Same path as the capture session ending (CaptureService is not exported, so adb cannot send its Stop).
-                    Log.i(TAG, "debug stop")
+                    Log.i(LOG_TAG, "debug stop")
                     onSessionStopped()
                     return
                 }
                 val b = displayBounds()
-                Log.i(TAG, "debug fake pass ${b.width()}x${b.height()}")
+                Log.i(LOG_TAG, "debug fake pass ${b.width()}x${b.height()}")
                 refreshGate("fake", force = true)
                 session.debugFakePass {
                     Bitmap.createBitmap(b.width(), b.height(), Bitmap.Config.ARGB_8888) to fakeLines(b.width(), b.height())
@@ -244,7 +245,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (debuggable) {
             val type = AccessibilityEvent.eventTypeToString(event.eventType)
-            Log.i(TAG, "a11y $type pkg=${event.packageName} cls=${event.className} wid=${event.windowId}")
+            Log.i(LOG_TAG, "a11y $type pkg=${event.packageName} cls=${event.className} wid=${event.windowId}")
         }
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -265,7 +266,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         pkg?.let { prefs.edit().putString(AppPrefs.LAST_FRAME_PACKAGE, it).apply() }
         FrameFiles.prune(dir)
-        Log.i(TAG, "saved ${f.name} ${bmp.width}x${bmp.height}")
+        Log.i(LOG_TAG, "saved ${f.name} ${bmp.width}x${bmp.height}")
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
@@ -305,7 +306,6 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     }
 
     companion object {
-        const val TAG = "Shiori"
         const val DEBUG_STOP = "app.shiori.DEBUG_STOP"
 
         @Volatile var instance: HotkeyService? = null

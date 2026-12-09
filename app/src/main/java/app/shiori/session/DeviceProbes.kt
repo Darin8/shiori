@@ -1,5 +1,6 @@
 package app.shiori.session
 
+import app.shiori.LOG_TAG
 import android.content.Context
 import android.os.BatteryManager
 import android.os.Process
@@ -18,7 +19,7 @@ object DeviceProbes {
     }
 
     fun costMeter(context: Context) = CostMeter(
-        log = { Log.i("Shiori", it) },
+        log = { Log.i(LOG_TAG, it) },
         cpuMs = ::cpuMs,
         wallMs = ::wallMs,
         battery = { battery(context) },

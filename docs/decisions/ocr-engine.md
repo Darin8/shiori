@@ -1,6 +1,6 @@
 # OCR engine
 
-Status: pending measurement. Both engines are built and compile into the app; real device frames are needed (run `scripts/bench.ps1`).
+Status: pending measurement. MeikiOCR ships in the app; the ML Kit engine lives in `androidTest` for the comparison only; real device frames are needed (run `scripts/bench.ps1`).
 
 Rule: lowest mean CER among engines with p90 under 1000 ms per full frame. If both CERs are above 0.10, consider a cloud OCR engine such as Google Lens.
 

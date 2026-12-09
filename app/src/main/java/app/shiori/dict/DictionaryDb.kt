@@ -1,5 +1,6 @@
 package app.shiori.dict
 
+import app.shiori.LOG_TAG
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -62,7 +63,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
                 db.execSQL("ALTER TABLE dicts ADD COLUMN position INTEGER")
                 db.execSQL("UPDATE dicts SET position = rowid")
                 val n = db.rawQuery("SELECT COUNT(*) FROM dicts", null).use { c -> c.moveToFirst(); c.getLong(0) }
-                android.util.Log.i("Shiori", "dict db migrated v$oldVersion to v$newVersion, kept $n dictionaries")
+                android.util.Log.i(LOG_TAG, "dict db migrated v$oldVersion to v$newVersion, kept $n dictionaries")
             }
             if (oldVersion < 4) {
                 createGlossIndex(db)

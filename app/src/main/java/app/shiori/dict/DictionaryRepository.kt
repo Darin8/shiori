@@ -1,5 +1,6 @@
 package app.shiori.dict
 
+import app.shiori.LOG_TAG
 import android.util.Log
 import java.io.InputStream
 import kotlinx.coroutines.CancellationException
@@ -49,7 +50,7 @@ class DictionaryRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Shiori", "dictionary action failed", e)
+            Log.e(LOG_TAG, "dictionary action failed", e)
             error = failure + (e.message?.let { ": $it" } ?: "")
         }
         DictionaryChange(store.dictionaryInfos(), error)

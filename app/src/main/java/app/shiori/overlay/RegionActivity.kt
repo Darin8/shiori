@@ -24,6 +24,7 @@ import app.shiori.prefs.AppPrefs
 import app.shiori.ocr.Box
 import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
+import app.shiori.ui.dpRound
 import java.io.File
 
 /**
@@ -160,7 +161,7 @@ class RegionActivity : Activity() {
         if (pkg == null || bmp == null) { finish(); return }
         val key = AppPrefs.regionKey(pkg)
         val drag = DragView(this, pal, bmp, parseRegions(prefs.getString(key, null)))
-        val dp = { v: Int -> Math.round(Sumi.dp(this, v.toFloat())) }
+        val dp = { v: Int -> dpRound(v) }
 
         val delete = Sumi.button(this, pal, "Delete", Sumi.Style.OUTLINED, danger = true, padDp = 8) { drag.deleteSelected() }
         val clear = Sumi.button(this, pal, "Clear", Sumi.Style.OUTLINED, padDp = 8) { drag.clearAll() }

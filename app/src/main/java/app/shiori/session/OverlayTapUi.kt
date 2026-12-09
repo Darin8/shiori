@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import app.shiori.LOG_TAG
 import app.shiori.MainActivity
 import app.shiori.anki.AnkiAddFlow
 import app.shiori.dict.Lookup
@@ -106,7 +107,7 @@ class OverlayTapUi(
         val frameWidth = frame?.width ?: 0
         scope.launch(Dispatchers.Default) {
             val results = try { lookup.at(line.text, hit.charIndex) } catch (e: Exception) {
-                Log.e(TAG, "lookup failed", e); emptyList()
+                Log.e(LOG_TAG, "lookup failed", e); emptyList()
             }
             main.post {
                 if (seq != tapSeq || frame == null) return@post
@@ -174,6 +175,4 @@ class OverlayTapUi(
             }
         }
     }
-
-    private companion object { const val TAG = "Shiori" }
 }

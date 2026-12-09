@@ -2,6 +2,7 @@ package app.shiori.dict
 
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
+import app.shiori.LOG_TAG
 import app.shiori.overlay.glossaryDefinitionLines
 import android.util.Log
 import java.io.Closeable
@@ -75,7 +76,7 @@ class GlossIndexer(
             } catch (e: CancellationException) {
                 throw e // resumable: the stored progress picks up where it stopped
             } catch (e: Exception) {
-                Log.e("Shiori", "gloss index failed", e)
+                Log.e(LOG_TAG, "gloss index failed", e)
             } finally {
                 running = false
             }
@@ -121,7 +122,7 @@ class GlossIndexer(
             delay(2) // let queries from the UI in between batches
         }
         lastBuildMillis = (System.nanoTime() - t0) / 1_000_000
-        Log.i("Shiori", "gloss index built in $lastBuildMillis ms")
+        Log.i(LOG_TAG, "gloss index built in $lastBuildMillis ms")
         _percent.value = 100
     }
 

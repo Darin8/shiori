@@ -17,7 +17,6 @@ class TranslationTest {
     ) : Translator {
         var calls = 0
         override val displayName = id
-        override val kind = EngineKind.SERVER
         override fun isAvailable() = available
         override fun supports(pair: LanguagePair) = pair.source == "ja"
         override suspend fun translate(request: TranslationRequest): String {
@@ -50,11 +49,9 @@ class TranslationTest {
         assertEquals(2, b.calls)
     }
 
-    @Test fun `falls back on failure and honors preferred engine`() = runTest {
+    @Test fun `falls back on failure`() = runTest {
         val nmt = FakeEngine("nmt")
         assertEquals("nmt", TranslationService(listOf(FakeEngine("llm", fail = true), nmt)).translate(TranslationRequest("猫", jaEn)).engineId)
-        val other = FakeEngine("other")
-        assertEquals("other", TranslationService(listOf(nmt, other)).translate(TranslationRequest("犬", jaEn), preferredId = "other").engineId)
     }
 
     @Test fun `reports when nothing can translate`() = runTest {
@@ -83,20 +80,13 @@ class TranslationTest {
         assertFalse(llm.supports(LanguagePair("ja", "ja")))
     }
 
-    @Test fun `mt-model prompt is a single user turn without history`() {
-        val history = listOf(ContextRing.Pair("犬", "Dog", 0, "ja", "en"))
-        val msgs = TranslationPrompt.build(TranslationRequest("猫", jaEn, history = history), PromptStyle.MT_MODEL)
-        assertEquals(1, msgs.size)
-        assertEquals("Translate the following segment into English, without additional explanation.\n\n猫", msgs.single().content)
-    }
-
     @Test fun `server prompt puts the book context in place of the ring's dialogue block`() {
         val history = listOf(ContextRing.Pair("犬", "Dog", 0, "ja", "en"))
-        val withCtx = TranslationPrompt.build(TranslationRequest("猫だ。", jaEn, history = history, context = "前の文。"), PromptStyle.GENERAL)
+        val withCtx = TranslationPrompt.build(TranslationRequest("猫だ。", jaEn, history = history, context = "前の文。"))
         val user = withCtx.last().content
         assertEquals("Text that comes before, for reference only (do not translate it):\n前の文。\n\nTranslate:\n猫だ。", user)
         assertFalse(user.contains("Recent dialogue"))
-        val plain = TranslationPrompt.build(TranslationRequest("猫だ。", jaEn, history = history), PromptStyle.GENERAL).last().content
+        val plain = TranslationPrompt.build(TranslationRequest("猫だ。", jaEn, history = history)).last().content
         assertEquals(ContextRing.block(history) + "Translate:\n猫だ。", plain)
     }
 

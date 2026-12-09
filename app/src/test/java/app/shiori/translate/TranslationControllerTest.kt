@@ -18,7 +18,6 @@ import org.robolectric.annotation.Config
 class TranslationControllerTest {
     private class FakeEngine(override val id: String) : Translator {
         override val displayName = id
-        override val kind = EngineKind.SERVER
         override fun isAvailable() = true
         override fun supports(pair: LanguagePair) = pair.source == "ja"
         override suspend fun translate(request: TranslationRequest) = "[$id] ${request.text}"

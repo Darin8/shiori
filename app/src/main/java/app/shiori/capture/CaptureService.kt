@@ -23,6 +23,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.IntentCompat
+import app.shiori.LOG_TAG
 import app.shiori.MainActivity
 import app.shiori.container
 import app.shiori.R
@@ -49,7 +50,7 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            Log.i(TAG, "stop requested")
+            Log.i(LOG_TAG, "stop requested")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -102,14 +103,14 @@ class CaptureService : Service() {
         release()
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val mp = mpm.getMediaProjection(code, data)
-        if (mp == null) { Log.w(TAG, "no projection"); stopSelf(); return }
+        if (mp == null) { Log.w(LOG_TAG, "no projection"); stopSelf(); return }
         val dm = resources.displayMetrics
         val bounds = getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         width = bounds.width()
         height = bounds.height()
         val cb = object : MediaProjection.Callback() {
             override fun onStop() {
-                Log.i(TAG, "projection stopped")
+                Log.i(LOG_TAG, "projection stopped")
                 main.post {
                     state = state.next(CaptureEvent.ProjectionStopped)
                     release()
@@ -132,7 +133,7 @@ class CaptureService : Service() {
         reader = r
         instance = this
         state = state.next(CaptureEvent.ConsentGranted)
-        Log.i(TAG, "capture ready ${width}x$height")
+        Log.i(LOG_TAG, "capture ready ${width}x$height")
         listener?.onSessionStarted()
     }
 
@@ -160,7 +161,12 @@ class CaptureService : Service() {
 
     // Capture thread: keeps only the newest Image open, without copying pixels.
     private fun onImage(r: ImageReader) {
-        val img = try { r.acquireLatestImage() } catch (e: Exception) { null } ?: return
+        val img = try {
+            r.acquireLatestImage()
+        } catch (e: Exception) {
+            Log.w(LOG_TAG, "acquiring the latest frame failed", e)
+            null
+        } ?: return
         synchronized(lock) {
             held?.close()
             held = img
@@ -207,12 +213,12 @@ class CaptureService : Service() {
                     true
                 } ?: false
             } finally {
-                try { d.surface = null } catch (e: Exception) { Log.w(TAG, "detach failed", e) }
+                try { d.surface = null } catch (e: Exception) { Log.w(LOG_TAG, "detach failed", e) }
             }
             val bmp = if (got) copyHeld() else null
             synchronized(lock) { held?.close(); held = null }
             val ms = (System.nanoTime() - t0) / 1_000_000
-            Log.i(TAG, "frame ${bmp?.let { "${it.width}x${it.height}" } ?: "timeout"} in $ms ms")
+            Log.i(LOG_TAG, "frame ${bmp?.let { "${it.width}x${it.height}" } ?: "timeout"} in $ms ms")
             return bmp
         } finally {
             synchronized(lock) {
@@ -222,7 +228,6 @@ class CaptureService : Service() {
     }
 
     companion object {
-        const val TAG = "Shiori"
         private const val CHANNEL = "session"
         private const val FRAME_TIMEOUT_MS = 500L
         private const val EXTRA_CODE = "code"

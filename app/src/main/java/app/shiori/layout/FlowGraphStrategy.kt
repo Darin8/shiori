@@ -937,8 +937,6 @@ class FlowGraphStrategy(
     // ── text cues ────────────────────────────────────────────────────────────
 
     private companion object {
-        const val TAG = "DetectionLog"
-
         // Cue sets operate on LOGICAL order — the recognizers emit Arabic in
         // logical order, so "first character" means the first READ character
         // whatever the visual direction. Only geometry needs mirroring, which

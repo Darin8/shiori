@@ -71,13 +71,13 @@ import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.ScreenTopBar
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
+import app.shiori.ui.WindowBreakpoints
 import app.shiori.ui.windowWidthDp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private const val TWO_PANE_DP = 840
 private const val PAGE = 50
 private const val HISTORY_MAX = 20
 
@@ -100,7 +100,7 @@ private fun SearchHit.key() = "$expression\u0000$reading"
  */
 @Composable
 fun DictionaryScreen(host: DictionaryHost, focusRequest: Boolean, onFocusHandled: () -> Unit) {
-    val wide = windowWidthDp() >= TWO_PANE_DP
+    val wide = windowWidthDp() >= WindowBreakpoints.TWO_PANE
     var query by rememberSaveable { mutableStateOf("") }
     var open by rememberSaveable(stateSaver = OpenEntrySaver) { mutableStateOf<OpenEntry?>(null) }
     val percent by host.indexPercent.collectAsState()

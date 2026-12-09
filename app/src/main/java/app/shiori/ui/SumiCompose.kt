@@ -103,6 +103,14 @@ val LocalContentInsets = compositionLocalOf<WindowInsets> { WindowInsets(0) }
 @Composable
 fun windowWidthDp(): Int = LocalConfiguration.current.screenWidthDp
 
-/** 16dp screen margins below 600dp, 24dp from there on. */
+/** Window widths (dp) where the layouts change. */
+object WindowBreakpoints {
+    /** Narrower than this is compact: 16dp margins, phone navigation. From here on it is medium or wider. */
+    const val COMPACT_MAX = 600
+    /** From this width the list and its detail sit side by side. */
+    const val TWO_PANE = 840
+}
+
+/** 16dp screen margins below [WindowBreakpoints.COMPACT_MAX], 24dp from there on. */
 @Composable
-fun screenMargin(): Dp = if (windowWidthDp() >= 600) 24.dp else 16.dp
+fun screenMargin(): Dp = if (windowWidthDp() >= WindowBreakpoints.COMPACT_MAX) 24.dp else 16.dp

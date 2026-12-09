@@ -5,11 +5,6 @@ data class LanguagePair(val source: String, val target: String) {
     override fun toString() = "$source→$target"
 }
 
-enum class EngineKind {
-    /** A server the user points at: llama.cpp / LM Studio / Ollama on their PC, or a hosted API. */
-    SERVER,
-}
-
 data class TranslationRequest(
     val text: String,
     val pair: LanguagePair,
@@ -34,7 +29,6 @@ data class TranslationResult(
 interface Translator {
     val id: String
     val displayName: String
-    val kind: EngineKind
 
     /** False when the engine can't run right now (for example no address or model set). */
     fun isAvailable(): Boolean

@@ -2,6 +2,7 @@ package app.shiori.book
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -64,6 +65,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.shiori.LOG_TAG
 import app.shiori.R
 import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.ScreenTopBar
@@ -212,7 +214,10 @@ private fun rememberCover(b: BookRecord, library: LibraryRepository): ImageBitma
                 val f = library.cover(b.id)
                 val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                 BitmapFactory.decodeFile(f.path, opts)?.asImageBitmap()
-            } catch (e: Exception) { null }
+            } catch (e: Exception) {
+                Log.w(LOG_TAG, "cover decode failed for ${b.id}", e)
+                null
+            }
         }
     }
     return cover

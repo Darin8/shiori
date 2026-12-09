@@ -26,7 +26,7 @@ class OpenAiCompatibleBackendTest {
         val srv = server(200, """{"choices":[{"message":{"role":"assistant","content":"Good morning"}}]}""", captured)
         try {
             val backend = OpenAiCompatibleBackend("http://127.0.0.1:${srv.address.port}", "qwen", apiKey = "k")
-            val t = LlmTranslator("server", "Server", backend, setOf("ja", "en"), kind = EngineKind.SERVER)
+            val t = LlmTranslator("server", "Server", backend, setOf("ja", "en"))
             assertEquals("Good morning", t.translate(TranslationRequest("おはよう", LanguagePair("ja", "en"))))
             assertTrue(captured[0].contains("\"model\":\"qwen\""))
             assertTrue(captured[0].contains("おはよう"))

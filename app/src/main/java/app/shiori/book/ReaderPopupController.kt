@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
 import android.widget.FrameLayout
+import app.shiori.LOG_TAG
 import app.shiori.anki.AnkiAddFlow
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.Lookup
@@ -91,7 +92,7 @@ internal class ReaderPopupController(
         closePopup()
         val seq = ++tapSeq
         scope.launch(Dispatchers.Default) {
-            val results = try { lookup.at(paragraph, index) } catch (e: Exception) { Log.e(TAG, "lookup failed", e); emptyList() }
+            val results = try { lookup.at(paragraph, index) } catch (e: Exception) { Log.e(LOG_TAG, "lookup failed", e); emptyList() }
             // Nothing found: say why, once per tap and off the main thread (the dictionary list is a database read).
             val note = if (results.isNotEmpty()) null else {
                 val none = try { dictionaryDb.dictionaries().isEmpty() } catch (e: Exception) { false }
@@ -207,7 +208,6 @@ internal class ReaderPopupController(
     }
 
     private companion object {
-        const val TAG = "Shiori"
         const val NOTE_MS = 2000L
 
         /** Least free height above or below the tapped word worth shrinking a dictionary card into; otherwise it sits beside the word. */

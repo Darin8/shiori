@@ -20,6 +20,12 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.shiori.R
 
+/** dp to px, truncated: the sizing the popups and cards use (their snapshot tests pin it). */
+fun Context.dpFloor(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+/** dp to px, rounded: for hit areas and handles that must not lose a pixel. */
+fun Context.dpRound(v: Int): Int = Math.round(v * resources.displayMetrics.density)
+
 /** Material 3 colour roles as ARGB ints. [Sumi.DARK] and [Sumi.LIGHT] are the only places the values live. */
 data class SumiPalette(
     val primary: Int, val onPrimary: Int, val primaryContainer: Int, val onPrimaryContainer: Int,

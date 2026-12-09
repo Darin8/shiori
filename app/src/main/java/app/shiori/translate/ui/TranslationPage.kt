@@ -57,10 +57,6 @@ internal fun languageName(code: String) = when (code) {
     else -> code
 }
 
-/** "Japanese → English" for "ja-en". */
-internal fun directionLabel(direction: String) =
-    direction.split('-').let { (a, b) -> "${languageName(a)} → ${languageName(b)}" }
-
 /**
  * Settings > Translation. In the reader, Translate in the sentence bar opens the phone's own translator and needs
  * nothing here. These settings are for translation inside Shiori (under a definition, and in games), which needs an

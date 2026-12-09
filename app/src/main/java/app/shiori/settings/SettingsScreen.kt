@@ -48,6 +48,7 @@ import app.shiori.ui.ScreenTopBar
 import app.shiori.ui.SwitchListItem
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
+import app.shiori.ui.WindowBreakpoints
 import app.shiori.ui.windowWidthDp
 
 /** The Settings categories, in list order. */
@@ -72,16 +73,13 @@ class SettingsHost(
     val versionName: String,
 )
 
-/** The window width from which the categories and the open page sit side by side. */
-private const val TWO_PANE_DP = 840
-
 /**
  * The Settings destination. [page] is the open category (null shows the list on narrow windows; wide windows show the
  * list and the page together and fall back to the first category).
  */
 @Composable
 fun SettingsScreen(s: SetupUi, dictCount: Int, host: SettingsHost, page: SettingsPage?, onPage: (SettingsPage?) -> Unit) {
-    if (windowWidthDp() >= TWO_PANE_DP) {
+    if (windowWidthDp() >= WindowBreakpoints.TWO_PANE) {
         val open = page ?: SettingsPage.entries.first()
         Scaffold(topBar = { ScreenTopBar("Settings") }, contentWindowInsets = LocalContentInsets.current) { inner ->
             Row(Modifier.fillMaxSize().padding(inner)) {
@@ -110,7 +108,7 @@ fun SettingsScreen(s: SetupUi, dictCount: Int, host: SettingsHost, page: Setting
 
 @Composable
 private fun CategoryList(s: SetupUi, dictCount: Int, version: String, selected: SettingsPage?, modifier: Modifier, onPage: (SettingsPage) -> Unit) {
-    val wide = windowWidthDp() >= TWO_PANE_DP
+    val wide = windowWidthDp() >= WindowBreakpoints.TWO_PANE
     val margin = screenMargin()
     Box(modifier.verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(

@@ -1,6 +1,7 @@
 package app.shiori.translate
 
 import android.util.Log
+import app.shiori.LOG_TAG
 import app.shiori.overlay.LineTranslation
 import kotlinx.coroutines.CancellationException
 
@@ -13,6 +14,6 @@ suspend fun lineTranslation(translate: suspend () -> TranslationResult): LineTra
 } catch (e: CancellationException) {
     throw e
 } catch (e: Exception) {
-    Log.w("Shiori", "translation failed", e)
+    Log.w(LOG_TAG, "translation failed", e)
     LineTranslation.Failed("Translation unavailable")
 }

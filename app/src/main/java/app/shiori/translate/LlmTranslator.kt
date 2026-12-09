@@ -30,15 +30,13 @@ class LlmTranslator(
     override val displayName: String,
     private val backend: LlmBackend,
     private val languages: Set<String>,
-    private val style: PromptStyle = PromptStyle.GENERAL,
     private val params: GenerationParams = GenerationParams(),
-    override val kind: EngineKind = EngineKind.SERVER,
 ) : Translator {
     override fun isAvailable() = backend.isLoaded
     override fun supports(pair: LanguagePair) = pair.source in languages && pair.target in languages && pair.source != pair.target
 
     override suspend fun translate(request: TranslationRequest): String {
-        val messages = TranslationPrompt.build(request, style)
+        val messages = TranslationPrompt.build(request)
         val maxTokens = (request.text.length * 4).coerceIn(32, params.maxNewTokens)
         return TranslationPrompt.clean(backend.generate(messages, params.copy(maxNewTokens = maxTokens)), request.text)
     }
