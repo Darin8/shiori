@@ -6,6 +6,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -192,15 +196,30 @@ class DictSearchTest {
         val last = db.db.rawQuery("SELECT MAX(rowid) FROM terms", null).use { it.moveToFirst(); it.getLong(0) }
         db.db.execSQL("INSERT INTO gloss_backfill(id, next_rowid, last_rowid) VALUES(1, 0, ?)", arrayOf<Any>(last))
         assertTrue(search.search("cat").none { it.kind == MatchKind.EXACT && it.expression == "犬" })
-        val indexer = GlossIndexer(db)
-        indexer.runBlocking(batch = 5)
+        val indexer = GlossIndexer(db, CoroutineScope(SupervisorJob()))
+        runBlocking { indexer.buildMissing(batch = 5) }
         assertEquals(100, indexer.percent.value)
         assertEquals("猫", top("cat").first())
         assertEquals("犬", top("dog").first())
         // Done once: the state row is gone and a second run does nothing.
         val left = db.db.rawQuery("SELECT COUNT(*) FROM gloss_backfill", null).use { it.moveToFirst(); it.getLong(0) }
         assertEquals(0L, left)
-        indexer.runBlocking(batch = 5)
+        runBlocking { indexer.buildMissing(batch = 5) }
         assertEquals(100, indexer.percent.value)
+    }
+
+    @Test fun startBuildsTheIndexInTheGivenScopeAndOnlyOnce() {
+        db.db.execSQL("DELETE FROM gloss_fts")
+        val last = db.db.rawQuery("SELECT MAX(rowid) FROM terms", null).use { it.moveToFirst(); it.getLong(0) }
+        db.db.execSQL("INSERT INTO gloss_backfill(id, next_rowid, last_rowid) VALUES(1, 0, ?)", arrayOf<Any>(last))
+        val scope = CoroutineScope(SupervisorJob())
+        val indexer = GlossIndexer(db, scope, kotlinx.coroutines.Dispatchers.IO)
+        indexer.start()
+        indexer.start() // running or done: no second build
+        val deadline = System.currentTimeMillis() + 10_000
+        while (indexer.percent.value != 100 && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertEquals(100, indexer.percent.value)
+        assertEquals("猫", top("cat").first())
+        scope.cancel()
     }
 }

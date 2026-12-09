@@ -3,9 +3,19 @@ package app.shiori.dict
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import app.shiori.overlay.glossaryDefinitionLines
+import android.util.Log
 import java.io.Closeable
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 
@@ -32,9 +42,14 @@ internal class GlossIndexWriter(sqlite: SQLiteDatabase) : Closeable {
 /**
  * Fills the full-text table for the rows that existed when the database was upgraded. The work is resumable (progress
  * is stored in `gloss_backfill` in the same transactions as the index rows) and done once: when the row is gone the
- * index is complete. [percent] is -1 until checked, 0..99 while building and 100 when ready.
+ * index is complete. [percent] is -1 until checked, 0..99 while building and 100 when ready. [start] runs the build in
+ * [scope] (the app scope: it outlives screens) on [dispatcher], by default one low-priority thread of its own.
  */
-class GlossIndexer(private val dictionaryDb: DictionaryDb) {
+class GlossIndexer(
+    private val dictionaryDb: DictionaryDb,
+    private val scope: CoroutineScope,
+    private val dispatcher: CoroutineDispatcher = lowPriorityDispatcher(),
+) {
     private val _percent = MutableStateFlow(-1)
     val percent: StateFlow<Int> get() = _percent
     @Volatile private var running = false
@@ -48,19 +63,27 @@ class GlossIndexer(private val dictionaryDb: DictionaryDb) {
             if (c.moveToFirst()) c.getLong(0) to c.getLong(1) else null
         }
 
-    /** Starts the build on a background thread unless it is running or already done. */
+    /** Starts the build in the background unless it is running or already done. */
     fun start() {
         synchronized(this) {
             if (running) return
             running = true
         }
-        Thread({
-            try { runBlocking() } catch (e: Exception) { android.util.Log.e("Shiori", "gloss index failed", e) } finally { running = false }
-        }, "gloss-index").apply { priority = Thread.MIN_PRIORITY }.start()
+        scope.launch(dispatcher) {
+            try {
+                buildMissing()
+            } catch (e: CancellationException) {
+                throw e // resumable: the stored progress picks up where it stopped
+            } catch (e: Exception) {
+                Log.e("Shiori", "gloss index failed", e)
+            } finally {
+                running = false
+            }
+        }
     }
 
-    /** Builds the missing part of the index on the calling thread. */
-    fun runBlocking(batch: Int = BATCH) {
+    /** Builds the missing part of the index, one small transaction at a time; stops promptly when cancelled. */
+    suspend fun buildMissing(batch: Int = BATCH) {
         val sqlite = dictionaryDb.db
         val first = state(sqlite)
         if (first == null) { _percent.value = 100; return }
@@ -95,10 +118,10 @@ class GlossIndexer(private val dictionaryDb: DictionaryDb) {
                 sqlite.endTransaction()
             }
             _percent.value = percentOf(maxSeen, last).coerceAtMost(99)
-            Thread.sleep(2) // let queries from the UI in between batches
+            delay(2) // let queries from the UI in between batches
         }
         lastBuildMillis = (System.nanoTime() - t0) / 1_000_000
-        android.util.Log.i("Shiori", "gloss index built in $lastBuildMillis ms")
+        Log.i("Shiori", "gloss index built in $lastBuildMillis ms")
         _percent.value = 100
     }
 
@@ -106,3 +129,9 @@ class GlossIndexer(private val dictionaryDb: DictionaryDb) {
 
     private companion object { const val BATCH = 500 } // small transactions: lookups wait at most one batch
 }
+
+/** One daemon thread at minimum priority that gives itself up when idle, so the index never competes with the UI. */
+private fun lowPriorityDispatcher(): CoroutineDispatcher =
+    ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { r ->
+        Thread(r, "gloss-index").apply { priority = Thread.MIN_PRIORITY; isDaemon = true }
+    }.apply { allowCoreThreadTimeOut(true) }.asCoroutineDispatcher()

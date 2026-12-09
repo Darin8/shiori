@@ -41,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.anki.DECK_NAME
 import app.shiori.anki.MODEL_NAME
-import app.shiori.dict.DictionaryDb
+import app.shiori.dict.DictionaryRepository
 import app.shiori.translate.TranslationSettings
 import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.ScreenTopBar
@@ -61,7 +61,7 @@ enum class SettingsPage(val title: String, @DrawableRes val icon: Int) {
 
 /** What the Settings pages need from the activity. */
 class SettingsHost(
-    val db: () -> DictionaryDb,
+    val dictionaries: DictionaryRepository,
     val downloads: DictionaryDownloads,
     val dictReload: Int,
     val onDictChanged: () -> Unit,
@@ -155,7 +155,7 @@ private fun summary(p: SettingsPage, s: SetupUi, dictCount: Int, version: String
 @Composable
 private fun PageContent(page: SettingsPage, s: SetupUi, host: SettingsHost, modifier: Modifier) {
     when (page) {
-        SettingsPage.Dictionaries -> DictionaryPage(host.db, host.downloads, modifier, host.dictReload, host.onDictChanged)
+        SettingsPage.Dictionaries -> DictionaryPage(host.dictionaries, host.downloads, modifier, host.dictReload, host.onDictChanged)
         SettingsPage.Anki -> AnkiPage(s, host.onAnki, modifier)
         SettingsPage.Translation -> TranslationPage(s.translation, host.translate, host.saveTranslation, modifier)
         SettingsPage.GameCapture -> TextPage(modifier) {

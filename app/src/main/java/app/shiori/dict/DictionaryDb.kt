@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.io.Closeable
+import java.io.InputStream
 
 data class TermEntry(
     val expression: String,
@@ -24,7 +25,7 @@ data class Frequency(val dictionary: String, val value: Int, val display: String
 data class DictInfo(val title: String, val revision: String?, val enabled: Boolean, val position: Int)
 
 /** Yomitan dictionaries in SQLite. name = null gives an in-memory database. */
-class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
+class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, DictionaryStore {
     private val helper = object : SQLiteOpenHelper(context, name, null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
@@ -144,7 +145,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
     }
 
     /** All imported dictionaries in the user's order. */
-    fun dictionaryInfos(): List<DictInfo> {
+    override fun dictionaryInfos(): List<DictInfo> {
         val out = ArrayList<DictInfo>()
         db.rawQuery("SELECT title, revision, enabled FROM dicts ORDER BY position, rowid", null).use { c ->
             while (c.moveToNext()) out += DictInfo(c.getString(0), c.getString(1), c.getInt(2) != 0, out.size + 1)
@@ -157,12 +158,12 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
 
     fun enabledDictionaries(): List<String> = dictionaryInfos().filter { it.enabled }.map { it.title }
 
-    fun setEnabled(title: String, enabled: Boolean) {
+    override fun setEnabled(title: String, enabled: Boolean) {
         db.execSQL("UPDATE dicts SET enabled = ? WHERE title = ?", arrayOf<Any>(if (enabled) 1 else 0, title))
     }
 
     /** Moves [title] one place up (delta -1) or down (+1) and renumbers positions 1..n. */
-    fun move(title: String, delta: Int) {
+    override fun move(title: String, delta: Int) {
         val titles = dictionaries().toMutableList()
         val i = titles.indexOf(title)
         val j = i + delta
@@ -178,7 +179,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
     }
 
     /** Removes the dictionary's rows from every table in one transaction. */
-    fun delete(title: String) {
+    override fun delete(title: String) {
         db.beginTransaction()
         try {
             deleteGlossIndexRows(db, title)
@@ -189,6 +190,8 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable {
             db.endTransaction()
         }
     }
+
+    override fun import(zip: InputStream): String = importYomitanZip(zip, this)
 
     /** Row counts per table, for logging. */
     internal fun counts(): Map<String, Long> = listOf("terms", "meta", "dicts", "tags").associateWith { table ->

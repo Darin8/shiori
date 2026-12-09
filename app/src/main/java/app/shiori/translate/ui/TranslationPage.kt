@@ -40,6 +40,7 @@ import app.shiori.ui.SwitchListItem
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal val translationTargets = listOf("en", "zh", "ko", "es", "fr", "de")
@@ -149,7 +150,13 @@ fun TranslationPage(
                 save(current())
                 test = "Translating “$SAMPLE”…"
                 scope.launch {
-                    test = try { "$SAMPLE → ${translate(SAMPLE)}" } catch (e: Exception) { "Failed: ${e.message ?: "no response"}" }
+                    test = try {
+                        "$SAMPLE → ${translate(SAMPLE)}"
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        "Failed: ${e.message ?: "no response"}"
+                    }
                 }
             },
             enabled = serverSet,
