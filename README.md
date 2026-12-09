@@ -2,13 +2,27 @@
 <p align="center">Read Japanese books and games on your Android phone or handheld, look up any word, and send it to Anki.</p>
 
 <p align="center">
-  <img src="docs/images/popup.png" width="49%">
-  <img src="docs/images/setup.png" width="49%">
+  <img src="docs/images/library.png" width="32%" alt="Library with Continue reading">
+  <img src="docs/images/dictionary.png" width="32%" alt="Dictionary search for to fly">
+  <img src="docs/images/reader.png" width="32%" alt="Reader with a word popup">
 </p>
+
 <p align="center">
-  <img src="docs/images/regions.png" width="49%">
-  <img src="docs/images/card.png" width="49%">
+  <img src="docs/images/play.png" width="32%" alt="Play tab">
+  <img src="docs/images/settings.png" width="32%" alt="Settings tab">
+  <img src="docs/images/entry.png" width="32%" alt="Dictionary entry with numbered meanings">
 </p>
+
+<p align="center">
+  <img src="docs/images/reader-settings.png" width="32%" alt="Reading settings">
+  <img src="docs/images/dictionaries.png" width="32%" alt="Recommended dictionaries">
+</p>
+
+<p align="center">
+  <img src="docs/images/unfolded.png" width="64%" alt="Unfolded layout with the side rail">
+</p>
+
+<p align="center"><sub>Library, Dictionary, reader, Play, Settings, a dictionary entry, reading settings and the Recommended dictionaries. The books shown are public-domain Aozora Bunko texts.</sub></p>
 
 Shiori has four tabs: **Library** (your books), **Dictionary** (search), **Play** (reading text in games) and **Settings**. Folded phones get a bottom bar, and unfolded phones and tablets get a side rail. Colours follow the phone's light or dark mode.
 
@@ -45,6 +59,8 @@ Shiori has four tabs: **Library** (your books), **Dictionary** (search), **Play*
   - **Hotkey**: press a controller button to read the screen once.
   - **Live**: reads your chosen regions every few seconds, so the words stay tappable as the dialogue moves on.
 - Per-game OCR regions you draw, move and resize.
+
+<p align="center"><img src="docs/images/regions.png" width="60%" alt="OCR region editor"></p>
 - OCR runs on the device (Meiki OCR, with ML Kit as fallback). Nothing leaves your device.
 
 ### Dictionaries
@@ -80,6 +96,8 @@ Download the latest APK from [Releases](https://github.com/Darin8/shiori/release
 - Install AnkiDroid and allow access from **Settings › Anki**.
 - Cards use the JP Mining Note type and go to the Default deck. Definitions match what Yomitan with jp-mining-note produces: one item per meaning for dictionaries like JMdict.
 - The button reads **In Anki** when the word already has a card, so you don't add it twice.
+
+<p align="center"><img src="docs/images/card.png" width="60%" alt="Anki card"></p>
 
 ## Translating
 
