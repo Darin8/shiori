@@ -1,7 +1,6 @@
 package app.shiori.dict.ui
 
 import android.net.Uri
-import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +27,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,21 +56,19 @@ import app.shiori.dict.RecommendedDictionary
 import app.shiori.dict.formatProgress
 import app.shiori.dict.notInstalled
 import app.shiori.dict.DictInfo
-import app.shiori.dict.DictionaryDb
-import app.shiori.dict.importYomitanZip
+import app.shiori.dict.DictionaryChange
+import app.shiori.dict.DictionaryRepository
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
- * Settings > Dictionaries: enable, order, delete and add. Database work runs on IO, then the list is reloaded and
- * [onChanged] fires. Deleting asks first, since the file is needed to add the dictionary again.
+ * Settings > Dictionaries: enable, order, delete and add. The [dictionaries] repository does the work off the main thread
+ * and returns the new list (and a message when it failed, shown as a snackbar); then [onChanged] fires. Deleting asks first, since the file is needed to add the dictionary again.
  */
 @Composable
 fun DictionaryPage(
-    db: () -> DictionaryDb,
+    dictionaries: DictionaryRepository,
     downloads: DictionaryDownloads,
     modifier: Modifier = Modifier,
     reloadKey: Any? = null,
@@ -82,31 +81,31 @@ fun DictionaryPage(
     var busy by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(initial != null) }
     var deleting by remember { mutableStateOf<DictInfo?>(null) }
+    val snackbar = remember { SnackbarHostState() }
     val margin = screenMargin()
     // Downloads run in the app-level holder, so they survive leaving this page; the page starts, cancels and observes.
     val download by downloads.state.collectAsState()
     val imports by downloads.imports.collectAsState()
 
-    fun run(work: () -> Unit) {
+    fun run(work: suspend () -> DictionaryChange) {
         scope.launch {
             busy = true
-            infos = withContext(Dispatchers.IO) {
-                try { work() } catch (e: Exception) { Log.e("Shiori", "dictionary action failed", e) }
-                db().dictionaryInfos()
-            }
+            val change = work()
+            infos = change.infos
             busy = false
             onChanged()
+            change.error?.let { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) }
         }
     }
 
     // A finished import (also one that finished while this page was away) changes the list.
     LaunchedEffect(reloadKey, imports) {
-        if (initial == null) infos = withContext(Dispatchers.IO) { db().dictionaryInfos() }
+        if (initial == null) infos = dictionaries.list()
         loaded = true
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) run { context.contentResolver.openInputStream(uri)?.use { importYomitanZip(it, db()) } }
+        if (uri != null) run { dictionaries.import { context.contentResolver.openInputStream(uri) } }
     }
 
     Box(modifier.fillMaxSize()) {
@@ -128,8 +127,8 @@ fun DictionaryPage(
             itemsIndexed(infos, key = { _, d -> d.title }) { i, d ->
                 DictionaryRow(
                     d, i, infos.size, busy,
-                    onToggle = { on -> run { db().setEnabled(d.title, on) } },
-                    onMove = { delta -> run { db().move(d.title, delta) } },
+                    onToggle = { on -> run { dictionaries.setEnabled(d.title, on) } },
+                    onMove = { delta -> run { dictionaries.move(d.title, delta) } },
                     onDelete = { deleting = d },
                 )
             }
@@ -156,6 +155,7 @@ fun DictionaryPage(
             }
         }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(start = margin, end = margin, bottom = margin + 72.dp))
         ExtendedFloatingActionButton(
             onClick = { if (!busy) picker.launch(arrayOf("application/zip")) },
             icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
@@ -170,7 +170,7 @@ fun DictionaryPage(
             title = { Text("Delete “${d.title}”?") },
             text = { Text("You'll need the file to add it again.") },
             confirmButton = {
-                TextButton(onClick = { deleting = null; run { db().delete(d.title) } }, modifier = Modifier.focusRing(CircleShape)) { Text("Delete") }
+                TextButton(onClick = { deleting = null; run { dictionaries.delete(d.title) } }, modifier = Modifier.focusRing(CircleShape)) { Text("Delete") }
             },
             dismissButton = {
                 TextButton(onClick = { deleting = null }, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }

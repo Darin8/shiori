@@ -88,9 +88,9 @@ class RealJmdictSearchTest {
         val deinflector = Deinflector(File("src/main/assets/japanese-transforms.json").readText())
         val search = DictSearch(db, deinflector)
         try {
-            val indexer = GlossIndexer(db)
+            val indexer = GlossIndexer(db, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob()))
             val t0 = System.nanoTime()
-            indexer.runBlocking()
+            kotlinx.coroutines.runBlocking { indexer.buildMissing() }
             val buildMs = (System.nanoTime() - t0) / 1_000_000
             val sizeAfter = target.length()
             say("REAL-SEARCH index build ${buildMs} ms; db ${sizeBefore / 1_000_000} MB -> ${sizeAfter / 1_000_000} MB")

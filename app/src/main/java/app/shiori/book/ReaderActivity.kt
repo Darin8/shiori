@@ -26,10 +26,13 @@ import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
 import java.util.concurrent.Executors
 import java.util.zip.ZipFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -50,9 +53,12 @@ class ReaderActivity : Activity() {
     /** Library writes are serialized so progress saves land in order. */
     private val io = Executors.newSingleThreadExecutor()
 
+    /** The window content: empty (themed) while the book opens, then the page and the popup layer. */
+    private val root by lazy { FrameLayout(this) }
+
     private lateinit var record: BookRecord
     private lateinit var book: EpubBook
-    private lateinit var zip: ZipFile
+    @Volatile private lateinit var zip: ZipFile
     private lateinit var web: WebView
     private lateinit var popups: ReaderPopupController
 
@@ -63,26 +69,52 @@ class ReaderActivity : Activity() {
     @Volatile private var picking = false
     private var vertical = true
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra(EXTRA_BOOK_ID)
-        val found = id?.let { container.library.book(it) }
-        if (found == null) { finish(); return }
-        record = found
-        try {
-            zip = ZipFile(container.library.epub(record.id))
-            book = Epub.read(zip)
+        if (id == null) { finish(); return }
+        vertical = readerSettings().let { (it["vertical"] as? JsonPrimitive)?.content != "false" }
+        pal = palFor(readerSettings().theme())
+        // The themed window shows while the book opens; the page then paints its own "Loading…".
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(pal.surface))
+        setContentView(root)
+        immersive()
+        applySystemBarIcons()
+        scope.launch { openBook(id) }
+    }
+
+    /** Reads the library entry, opens the EPUB and parses it off the main thread, then builds the page. Finishes when the book can't be opened. */
+    private suspend fun openBook(id: String) {
+        val opened = try {
+            withContext(Dispatchers.IO) {
+                val found = container.library.book(id) ?: return@withContext null
+                val file = ZipFile(container.library.epub(found.id))
+                try {
+                    val parsed = Epub.read(file)
+                    zip = file // onDestroy closes it from here on
+                    if (isDestroyed) file.close()
+                    found to parsed
+                } catch (e: Exception) {
+                    file.close()
+                    throw e
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "cannot open book", e)
             finish()
             return
         }
+        if (opened == null) { finish(); return }
+        record = opened.first
+        book = opened.second
         io.execute { container.library.markOpened(record.id) }
-        vertical = readerSettings().let { (it["vertical"] as? JsonPrimitive)?.content != "false" }
+        showReader()
+    }
 
-        pal = palFor(readerSettings().theme())
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(pal.surface))
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showReader() {
         web = WebView(this).apply {
             setBackgroundColor(pal.surface)
             settings.javaScriptEnabled = true
@@ -105,12 +137,8 @@ class ReaderActivity : Activity() {
             translation = container.translation, anki = AnkiAddFlow(container.exporter),
             scope = scope, main = main, palette = { pal }, evaluate = ::js, onCardChanged = ::updateBackCallback,
         )
-        setContentView(FrameLayout(this).apply {
-            addView(web, FrameLayout.LayoutParams(-1, -1))
-            addView(popups.view, FrameLayout.LayoutParams(-1, -1))
-        })
-        immersive()
-        applySystemBarIcons()
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        root.addView(popups.view, FrameLayout.LayoutParams(-1, -1))
         web.loadUrl("$ASSETS_ORIGIN/reader/reader.html")
     }
 
@@ -173,6 +201,7 @@ class ReaderActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
+        if (!::popups.isInitialized) return super.dispatchKeyEvent(event) // the book is still opening
         if (popups.hasCard && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B)) { popups.closePopup(); return true }
         if (picking && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B)) { js("Reader.back()"); return true }
         if (popups.onKey(k)) return true

@@ -9,6 +9,7 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -65,6 +66,7 @@ import app.shiori.ui.windowWidthDp
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -224,20 +226,36 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshSavedFrames() {
-        Thread {
-            val any = FrameFiles.any(File(getExternalFilesDir(null), "frames"))
+        val dir = File(getExternalFilesDir(null), "frames")
+        lifecycleScope.launch {
+            val any = try {
+                withContext(Dispatchers.IO) { FrameFiles.any(dir) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("Shiori", "listing saved frames failed", e)
+                return@launch
+            }
             val changed = savedFrames != any
             savedFrames = any
-            if (changed) runOnUiThread { refresh() }
-        }.start()
+            if (changed) refresh()
+        }
     }
 
     private fun refreshDictionaries() {
-        Thread {
-            val infos = container.dictionaryDb.dictionaryInfos()
+        lifecycleScope.launch {
+            val infos = try {
+                container.dictionaries.list()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("Shiori", "listing dictionaries failed", e)
+                return@launch
+            }
             dictTitles = infos.filter { it.enabled }.map { it.title }
-            runOnUiThread { dictCount = infos.size; refresh() }
-        }.start()
+            dictCount = infos.size
+            refresh()
+        }
     }
 
     private fun requestConsent() {
@@ -280,7 +298,7 @@ class MainActivity : ComponentActivity() {
             },
         )
         val host = SettingsHost(
-            db = { container.dictionaryDb },
+            dictionaries = container.dictionaries,
             downloads = container.downloads,
             dictReload = dictReload,
             onDictChanged = { refreshDictionaries() },
@@ -328,7 +346,7 @@ class MainActivity : ComponentActivity() {
                 layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
             ) {
                 when (dest) {
-                    Dest.Library -> LibraryScreen(library = { container.library }, reloadKey = shelfReload) {
+                    Dest.Library -> LibraryScreen(library = container.libraryRepository, reloadKey = shelfReload) {
                         ReaderActivity.open(this@MainActivity, it.id)
                     }
                     Dest.Dictionary -> DictionaryScreen(dictionary, dictFocus) { dictFocus = false }

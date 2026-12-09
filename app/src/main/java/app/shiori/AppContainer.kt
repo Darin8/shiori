@@ -5,11 +5,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import app.shiori.anki.AnkiExporter
 import app.shiori.book.Library
+import app.shiori.book.LibraryRepository
 import app.shiori.capture.CapturedFrameHolder
 import app.shiori.dict.Deinflector
 import app.shiori.dict.DictSearch
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.DictionaryDownloads
+import app.shiori.dict.DictionaryRepository
 import app.shiori.dict.GlossIndexer
 import app.shiori.dict.Lookup
 import app.shiori.ocr.defaultOcrEngine
@@ -37,13 +39,15 @@ class AppContainer(private val app: Application) {
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
     val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
     /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
-    val glossIndexer by lazy { GlossIndexer(dictionaryDb) }
+    val glossIndexer by lazy { GlossIndexer(dictionaryDb, scope) }
     /** Recommended-dictionary downloads; they outlive the Settings page. */
     val downloads by lazy { DictionaryDownloads(app.cacheDir, { dictionaryDb }) }
 
     val ocr by lazy { defaultOcrEngine(app) }
     val exporter by lazy { AnkiExporter(app) }
     val library by lazy { Library(File(app.filesDir, "books")) }
+    val libraryRepository by lazy { LibraryRepository(library, scope) }
+    val dictionaries by lazy { DictionaryRepository(dictionaryDb) }
 
     val captureFrames = CapturedFrameHolder()
     val translation by lazy { TranslationController(prefs, scope) }

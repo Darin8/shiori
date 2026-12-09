@@ -84,7 +84,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
-    library: () -> Library,
+    library: LibraryRepository,
     reloadKey: Any? = null,
     onOpen: (BookRecord) -> Unit,
 ) {
@@ -96,7 +96,7 @@ fun LibraryScreen(
     /** Ids deleted from the list but whose files are still there (Undo possible). */
     val pending = remember { mutableStateListOf<String>() }
 
-    suspend fun reload() { books = withContext(Dispatchers.IO) { library().books() } }
+    suspend fun reload() { books = library.books() }
     LaunchedEffect(reloadKey) { reload() }
 
     // Leaving the screen commits what is pending: nothing is lost or leaked.
@@ -104,8 +104,7 @@ fun LibraryScreen(
         onDispose {
             val ids = pending.toList()
             if (ids.isNotEmpty()) {
-                val lib = library()
-                Thread { ids.forEach { lib.delete(it) } }.start()
+                library.deleteInBackground(ids)
             }
         }
     }
@@ -114,20 +113,11 @@ fun LibraryScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             busy = true
-            val message = withContext(Dispatchers.IO) {
-                try {
-                    val input = context.contentResolver.openInputStream(uri) ?: return@withContext "Couldn't open that file"
-                    "Added “${library().import(input).title}”"
-                } catch (e: EpubException) {
-                    "Not a readable EPUB (${e.message})"
-                } catch (e: Exception) {
-                    "Import failed: ${e.message}"
-                }
-            }
+            val result = library.import { context.contentResolver.openInputStream(uri) }
             reload()
             busy = false
             snackbar.currentSnackbarData?.dismiss()
-            snackbar.showSnackbar(message)
+            snackbar.showSnackbar(result.message)
         }
     }
 
@@ -143,9 +133,10 @@ fun LibraryScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 pending -= b.id
             } else {
-                withContext(Dispatchers.IO) { library().delete(b.id) }
+                val deleted = library.delete(b.id)
                 reload()
                 pending -= b.id
+                if (!deleted) snackbar.showSnackbar("Couldn't delete “${b.title}”")
             }
         }
     }
@@ -214,11 +205,11 @@ fun LibraryScreen(
 
 /** Cover bitmap for [b], decoded off the main thread; null while loading or when the book has none. */
 @Composable
-private fun rememberCover(b: BookRecord, library: () -> Library): ImageBitmap? {
+private fun rememberCover(b: BookRecord, library: LibraryRepository): ImageBitmap? {
     val cover by produceState<ImageBitmap?>(null, b.id, b.hasCover) {
         value = if (!b.hasCover) null else withContext(Dispatchers.IO) {
             try {
-                val f = library().cover(b.id)
+                val f = library.cover(b.id)
                 val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                 BitmapFactory.decodeFile(f.path, opts)?.asImageBitmap()
             } catch (e: Exception) { null }
@@ -228,7 +219,7 @@ private fun rememberCover(b: BookRecord, library: () -> Library): ImageBitmap? {
 }
 
 @Composable
-private fun Cover(b: BookRecord, library: () -> Library, modifier: Modifier = Modifier) {
+private fun Cover(b: BookRecord, library: LibraryRepository, modifier: Modifier = Modifier) {
     val cover = rememberCover(b, library)
     Surface(
         modifier.aspectRatio(2f / 3f),
@@ -249,7 +240,7 @@ private fun Cover(b: BookRecord, library: () -> Library, modifier: Modifier = Mo
 }
 
 @Composable
-private fun ContinueCard(b: BookRecord, library: () -> Library, onOpen: () -> Unit) {
+private fun ContinueCard(b: BookRecord, library: LibraryRepository, onOpen: () -> Unit) {
     Box(Modifier.fillMaxWidth()) {
         Card(
             onClick = onOpen,
@@ -281,7 +272,7 @@ private fun ContinueCard(b: BookRecord, library: () -> Library, onOpen: () -> Un
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ShelfBook(b: BookRecord, library: () -> Library, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun ShelfBook(b: BookRecord, library: LibraryRepository, onOpen: () -> Unit, onDelete: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val shape = MaterialTheme.shapes.small
     val started = b.position.fraction > 0

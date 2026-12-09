@@ -27,6 +27,7 @@ import app.shiori.translate.lineTranslation
 import app.shiori.ui.SumiPalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -157,7 +158,10 @@ internal class ReaderPopupController(
     fun showNote(message: String, cssRect: RectF) {
         val v = ReaderCard.note(activity, palette(), message).view
         attachCard(v, CardKind.Note, cssBox(cssRect)) { card === v }
-        main.postDelayed({ if (card === v && !activity.isDestroyed) closePopup() }, NOTE_MS)
+        scope.launch {
+            delay(NOTE_MS)
+            if (card === v && !activity.isDestroyed) closePopup()
+        }
     }
 
     fun closePopup() {
