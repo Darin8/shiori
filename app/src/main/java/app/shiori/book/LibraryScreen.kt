@@ -78,10 +78,9 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * The Library destination: Continue reading card and the shelf as one scrolling grid, "Add book" FAB. Opening a book
- * starts the reader. A long press (or the "Delete" accessibility action) opens a menu; deleting hides the book at once
- * and offers Undo, and the files go only once the snackbar is gone (or the screen leaves composition).
- * [reloadKey] re-reads the shelf (bumped on resume, so progress updates).
+ * The Library destination: Continue reading card and the shelf as one scrolling grid. Deleting hides the book at once
+ * and offers Undo; the files go only once the snackbar is gone or the screen leaves composition. [reloadKey] re-reads
+ * the shelf.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -95,13 +94,11 @@ fun LibraryScreen(
     val snackbar = remember { SnackbarHostState() }
     var books by remember { mutableStateOf<List<BookRecord>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    /** Ids deleted from the list but whose files are still there (Undo possible). */
     val pending = remember { mutableStateListOf<String>() }
 
     suspend fun reload() { books = library.books() }
     LaunchedEffect(reloadKey) { reload() }
 
-    // Leaving the screen commits what is pending: nothing is lost or leaked.
     DisposableEffect(Unit) {
         onDispose {
             val ids = pending.toList()

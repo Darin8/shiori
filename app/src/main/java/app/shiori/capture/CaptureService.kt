@@ -148,7 +148,6 @@ class CaptureService : Service() {
         state = CaptureState.NoConsent
         if (instance === this) instance = null
         if (wasRunning) {
-            // Translation context belongs to one play session.
             application.container.translation.clearContext()
             listener?.onSessionStopped()
         }

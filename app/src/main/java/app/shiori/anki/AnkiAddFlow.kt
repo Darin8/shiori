@@ -15,9 +15,8 @@ interface AnkiCardStore {
 }
 
 /**
- * The Add-to-Anki flow shared by the reader, the game overlay and the Dictionary tab: resolve AnkiDroid's target, check
- * for a duplicate, add the card. All functions are main-safe. The target is looked up once and kept until an add fails
- * or the owner calls [invalidate] (the overlay does so for every new snapshot).
+ * The Add-to-Anki flow shared by the reader, the game overlay and the Dictionary tab. All functions are main-safe; the
+ * AnkiDroid target is cached until an add fails or [invalidate] is called.
  */
 class AnkiAddFlow(
     private val store: AnkiCardStore,

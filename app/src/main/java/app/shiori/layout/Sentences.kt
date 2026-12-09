@@ -1,11 +1,9 @@
 package app.shiori.layout
 
 /**
- * The sentence around a character, for running text (the EPUB reader): there the unit of translation is the
- * sentence you tapped in, not the paragraph. Sentences end at 。！？!?, plus any closing quotes or brackets right
- * after; a line break ends one too. A run of …/‥ is usually a pause inside a sentence (それは……たしかに), so it ends one
- * only when what follows it (after closing quotes) is the end of the text, a line break or whitespace; a run attached
- * to a 。！？ mark is taken along with it. Leading quotes/brackets stay with the sentence they open.
+ * The sentence around a character, for running text where the unit of translation is the tapped sentence. Sentences end
+ * at 。！？!? plus closing quotes or brackets, or at a line break. A …/‥ run (それは……たしかに) ends one only before the
+ * end of the text, a line break or whitespace; a run attached to a 。！？ mark goes with it.
  */
 object Sentences {
     private val TERMINAL = "。．！？!?…‥".toSet()
@@ -34,10 +32,7 @@ object Sentences {
 
     fun around(text: String, index: Int): String = rangeAround(text, index).let { if (it.isEmpty()) "" else text.substring(it.first, it.last + 1).trim() }
 
-    /**
-     * True if a sentence ends right after the mark or closers at [i]: the closers' run starts right after a mark that
-     * [terminalEnds].
-     */
+    /** True if a sentence ends right after the mark or closers at [i]. */
     fun endsSentenceAt(text: String, i: Int): Boolean {
         var k = i
         while (k >= 0 && text[k] in CLOSERS) k--
@@ -45,9 +40,8 @@ object Sentences {
     }
 
     /**
-     * True if the terminal mark at [p] ends a sentence. 。！？!? always do. A …/‥ does only as the last of its run, and
-     * then when the run follows such a mark, or what follows it (after closers) is the end of the text or whitespace
-     * (a line break included); a run followed directly by 。！？!? leaves the ending to that mark.
+     * True if the terminal mark at [p] ends a sentence: 。！？!? always; a …/‥ only as the last of its run, when it
+     * follows such a mark or is followed (after closers) by the end of the text or whitespace.
      */
     fun terminalEnds(text: String, p: Int): Boolean {
         if (text[p] !in ELLIPSIS) return true

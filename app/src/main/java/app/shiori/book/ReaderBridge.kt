@@ -67,13 +67,10 @@ internal class ReaderBridge(
     /** Pick mode started or ended; Back ends it first. */
     @JavascriptInterface fun picking(on: Boolean) { host.setPicking(on); onMain { host.onBackStateChanged() } }
 
-    /** A short tick when pick mode starts. */
     @JavascriptInterface fun haptic() { onMain { host.haptic() } }
 
-    /** Translate in the pick bar: the phone's own translator gets the picked text. */
     @JavascriptInterface fun translateWith(text: String) { onMain { host.translateWith(text) } }
 
-    /** Copy in the pick bar. */
     @JavascriptInterface fun copyText(text: String) { onMain { host.copyText(text) } }
 
     @JavascriptInterface fun close() { main.post { host.close() } }

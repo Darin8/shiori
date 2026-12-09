@@ -1,10 +1,9 @@
 package app.shiori.translate
 
 /**
- * Recent source → translation pairs, sent to LLM engines as context. Ported from PlayTranslate's ContextRing
- * (translationlog/ContextRing.kt, GPL-3.0) with its caps: the last [MAX_PAIRS] pairs, at most [MAX_CHARS] of block,
- * none older than [MAX_AGE_MS], same language pair only; a single over-budget pair is skipped. In memory only, and
- * cleared when a session ends so context never leaks into the next game.
+ * Recent source -> translation pairs, sent to LLM engines as context. Ported from PlayTranslate's ContextRing
+ * (translationlog/ContextRing.kt, GPL-3.0) with its caps: the last [MAX_PAIRS] pairs, at most [MAX_CHARS], none older
+ * than [MAX_AGE_MS], same language pair only. In memory only; cleared when a session ends.
  */
 class ContextRing(private val clock: () -> Long = System::currentTimeMillis) {
     data class Pair(val source: String, val translation: String, val atMs: Long, val sourceLang: String, val targetLang: String)

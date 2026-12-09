@@ -41,11 +41,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * The EPUB reader: a WebView running assets/reader (our own HTML/CSS/JS) over the book, which is served straight from
- * the EPUB zip. Nothing else loads: every other URL is refused, so a book cannot reach the network.
- *
- * Tapping a word looks it up with the same dictionary, popup and Anki export as the game overlay; the popup also
- * translates the sentence the word is in (the unit of translation for running text, see [Sentences]).
+ * The EPUB reader: a WebView running assets/reader over the book, served straight from the EPUB zip. Every other URL
+ * is refused, so a book cannot reach the network. A tapped word opens the same lookup popup and Anki export as the
+ * game overlay.
  */
 class ReaderActivity : Activity() {
     private val container by lazy { application.container }
@@ -54,7 +52,6 @@ class ReaderActivity : Activity() {
     /** Library writes are serialized so progress saves land in order. */
     private val io = Executors.newSingleThreadExecutor()
 
-    /** The window content: empty (themed) while the book opens, then the page and the popup layer. */
     private val root by lazy { FrameLayout(this) }
 
     private lateinit var record: BookRecord
@@ -64,7 +61,6 @@ class ReaderActivity : Activity() {
     private lateinit var popups: ReaderPopupController
 
     private var pal: SumiPalette = Sumi.DARK
-    /** The place auto bookmark would save once the reader stops moving; saved when the reader leaves. */
     private val pending = PendingPlace()
     @Volatile private var barsShown = false
     @Volatile private var picking = false
@@ -84,7 +80,7 @@ class ReaderActivity : Activity() {
         scope.launch { openBook(id) }
     }
 
-    /** Reads the library entry, opens the EPUB and parses it off the main thread, then builds the page. Finishes when the book can't be opened. */
+    /** Opens the EPUB off the main thread, then builds the page; finishes when it can't be opened. */
     private suspend fun openBook(id: String) {
         val opened = try {
             withContext(Dispatchers.IO) {
@@ -162,25 +158,22 @@ class ReaderActivity : Activity() {
         if (hasFocus) immersive()
     }
 
-    /** Whether the phone is in dark mode. A change recreates the activity (uiMode is not in configChanges), which re-inits the page. */
+    /** Whether the phone is in dark mode. uiMode is not in configChanges, so a change recreates the activity. */
     private fun systemDark() =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    /** Reader theme to palette: the page's own Dark/Light setting, or (System, the default) the phone's mode. */
     private fun palFor(theme: String?) = when (theme) {
         "light" -> Sumi.LIGHT
         "dark" -> Sumi.DARK
         else -> if (systemDark()) Sumi.DARK else Sumi.LIGHT
     }
 
-    /** Dark icons on a light page, light icons on a dark one. */
     private fun applySystemBarIcons() {
         val light = pal === Sumi.LIGHT
         val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
     }
 
-    /** The page's theme changed: window, WebView background, bar icons and later popups follow. */
     private fun applyTheme(theme: String?) {
         val next = palFor(theme)
         if (next === pal) return
@@ -197,8 +190,6 @@ class ReaderActivity : Activity() {
         }
     }
 
-    // ── keys ────────────────────────────────────────────────────────────────
-
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return super.dispatchKeyEvent(event)
         val k = event.keyCode
@@ -207,9 +198,7 @@ class ReaderActivity : Activity() {
         if (picking && (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B)) { js("Reader.back()"); return true }
         if (popups.onKey(k)) return true
         if (k == KeyEvent.KEYCODE_BUTTON_Y || k == KeyEvent.KEYCODE_MENU) { js("Reader.toggleBars()"); return true }
-        // With the bars open the D-pad moves between their buttons inside the page.
         if (barsShown) {
-            // Closes the settings or contents sheet first, then the bars.
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_BUTTON_B) { js("Reader.back()"); return true }
             return super.dispatchKeyEvent(event)
         }
@@ -226,9 +215,8 @@ class ReaderActivity : Activity() {
         return true
     }
 
-    // Predictive back (targetSdk 36): the back gesture sends neither onBackPressed nor KEYCODE_BACK. While a card, pick
-    // mode, a sheet or the bars are open a callback takes the gesture and closes them; otherwise it is unregistered and
-    // the system finishes the reader with its normal animation.
+    // Predictive back (targetSdk 36): the gesture sends neither onBackPressed nor KEYCODE_BACK, so while a card, pick
+    // mode, a sheet or the bars are open this callback takes it; otherwise it is unregistered.
     private val backCallback = OnBackInvokedCallback { if (popups.hasCard) popups.closePopup() else js("Reader.back()") }
     private var backRegistered = false
 
@@ -239,8 +227,6 @@ class ReaderActivity : Activity() {
         if (want) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback)
         else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(backCallback)
     }
-
-    // ── page ↔ app ──────────────────────────────────────────────────────────
 
     private fun js(code: String) = main.post { if (!isDestroyed) web.evaluateJavascript(code, null) }
 
@@ -264,8 +250,6 @@ class ReaderActivity : Activity() {
     }.toString()
 
     private fun save(p: ReadingPosition) = io.execute { container.library.savePosition(record.id, p) }
-
-    // ── what the page asks of the reader (see ReaderBridge) ─────────────────
 
     private val bridgeHost = object : ReaderBridgeHost {
         override val isGone get() = isDestroyed

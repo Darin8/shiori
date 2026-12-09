@@ -5,14 +5,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Picks an engine for each request and falls back down the preference list on
- * failure. Results are cached, because players and readers re-request the same
- * line constantly (seeking, re-opening a popup).
- *
- * A game's history is deliberately not part of the cache key: the same line with
- * slightly different history should still hit the cache. A reader's book
- * [TranslationRequest.context] is: it is fixed for a sentence, and a sentence
- * translated with it differs from one translated without.
+ * Picks an engine for each request and falls back down the preference list on failure. Results are cached. A game's
+ * history is not part of the cache key (nearly equal history should still hit); a reader's
+ * [TranslationRequest.context] is, because it changes the translation.
  */
 class TranslationService(
     translators: List<Translator>,
@@ -33,9 +28,7 @@ class TranslationService(
     suspend fun available(pair: LanguagePair): List<Translator> =
         lock.withLock { engines }.filter { it.supports(pair) && it.isAvailable() }
 
-    /**
-     * Translates with the first available engine that supports the pair.
-     */
+    /** Translates with the first available engine that supports the pair. */
     suspend fun translate(request: TranslationRequest): TranslationResult {
         val text = request.text.trim()
         if (text.isEmpty()) return TranslationResult("", "none", 0)

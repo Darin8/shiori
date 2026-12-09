@@ -596,19 +596,6 @@ class FlowGraphStrategy(
      * two boxes themselves, so nothing a third box does can put two boxes in
      * one row.
      *
-     * Until 2026-11-20 this banded the whole partition first: boxes were
-     * sorted on the cross axis and each joined the first band it overlapped,
-     * the band's span growing to cover it, and only then were bands cut on
-     * inline gaps. A band is frame-wide, so a line from ANOTHER block that
-     * straddled two stacked lines of this one widened the band until it held
-     * both, and stacked lines whose boxes overlap along the text (leading
-     * tighter than the glyph box, which is every comic bubble) came out as one
-     * Row twice a line thick. That Row sits off the block's pitch grid, so the
-     * rhythm cut then split the block on both sides of it. On the 131-seed run
-     * the two forms differ on 7 frames and 12 rows: 8 pairs of stacked lines
-     * (`Items` + `Magic`, `HP…` + `MP…`) and 4 furigana columns that had been
-     * fused to their base column.
-     *
      * The order of [part] decides nothing but exact ties: components are sets,
      * members are ordered along the text and rows along the flow.
      */

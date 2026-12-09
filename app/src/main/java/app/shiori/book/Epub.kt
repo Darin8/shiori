@@ -30,9 +30,9 @@ data class EpubBook(
 )
 
 /**
- * Minimal EPUB 2/3 reader: container.xml → OPF (metadata, manifest, spine) → nav document (EPUB 3) or NCX (EPUB 2).
- * Plain javax.xml DOM so it runs the same on Android and in JVM unit tests. Non-linear spine items are kept (some
- * Japanese EPUBs mark their whole body non-linear); only non-document items are dropped.
+ * Minimal EPUB 2/3 reader: container.xml, OPF (metadata, manifest, spine), then the nav document (EPUB 3) or NCX
+ * (EPUB 2), on plain javax.xml DOM so it also runs in JVM tests. Non-linear spine items are kept (some Japanese EPUBs
+ * mark their whole body non-linear); only non-document items are dropped.
  */
 object Epub {
     private const val DC_NS = "http://purl.org/dc/elements/1.1/"

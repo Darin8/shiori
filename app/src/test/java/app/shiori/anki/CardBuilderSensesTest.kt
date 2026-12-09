@@ -17,11 +17,9 @@ import org.robolectric.annotation.Config
 
 /**
  * The card of a word from a per-sense dictionary (yomitan JMdict: one row per sense). Expected strings follow
- * jp-mining-note yomichan_templates/bottom.txt (master): `_jpmn-get-primary-definition-value` prints, for every entry of
- * `definition.definitions` in the primary dictionary, `<li data-details="{{dictionary}}">` + `_jpmn-glossary-single`, and
- * `_jpmn-glossary-single2` prints that definition's own `definitionTags` (every tag, `redundant` or not, each as
- * `dict-group__tag--name`), then the dictionary tag, then `dict-group__glossary`. Yomitan (translator.js) gives each
- * term-bank row its own definition, ordered by score descending, so sense 1 comes first and the `forms` row last.
+ * jp-mining-note yomichan_templates/bottom.txt (master): one `<li data-details>` per definition with every definition
+ * tag (`redundant` or not), the dictionary tag, then the glossary; Yomitan (translator.js) orders rows by score
+ * descending, so sense 1 comes first and the `forms` row last.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

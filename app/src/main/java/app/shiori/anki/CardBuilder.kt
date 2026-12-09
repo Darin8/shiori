@@ -14,16 +14,14 @@ data class CardInput(
 )
 
 /**
- * Field values for "JP Mining Note" cards, reproducing what Yomitan renders for this field
- * mapping (Key/Word {expression}, WordReading {furigana-plain}, PrimaryDefinition {jpmn-primary-definition},
- * Sentence {cloze-prefix}<b>{cloze-body}</b>{cloze-suffix}, WordReadingHiragana {jpmn-word-reading-hiragana},
- * FrequenciesStylized {jpmn-frequencies}, FrequencySort {jpmn-frequency-sort}, the other definition fields,
- * PASilence a literal). jp-mining-note's handlebars are ported with its default options (v1.0.10).
- * Fields that need data Shiori has none of (audio, pitch accent) stay empty. Every name in [fieldNames] is
- * present in the result.
+ * Field values for "JP Mining Note" cards, matching what Yomitan renders for the field mapping, with jp-mining-note's
+ * handlebars ported at its default options (v1.0.10). Mapping: Key/Word {expression}, WordReading {furigana-plain},
+ * PrimaryDefinition {jpmn-primary-definition}, Sentence {cloze-prefix}<b>{cloze-body}</b>{cloze-suffix},
+ * WordReadingHiragana {jpmn-word-reading-hiragana}, FrequenciesStylized {jpmn-frequencies}, FrequencySort
+ * {jpmn-frequency-sort}, PASilence a literal. Audio and pitch accent stay empty; every name in [fieldNames]
+ * is present in the result.
  *
- * Sentence deliberately HTML-escapes & < > in the cloze parts (Yomitan inserts the raw text) because OCR text can
- * contain a stray '<'; it renders identically.
+ * Sentence HTML-escapes the cloze parts (Yomitan inserts raw text) because OCR text can contain a stray '<'.
  */
 fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String> {
     val entry = input.result.entry
@@ -46,8 +44,7 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         "WordReadingHiragana" to JpmnTemplates.wordReadingHiragana(entry),
         "FrequenciesStylized" to JpmnTemplates.frequencies(input.result.frequencies),
         "FrequencySort" to JpmnTemplates.frequencySort(entry.dictionary, input.result.frequencies),
-        // Secondary (other bilingual) and extra (other monolingual) definitions list dictionaries besides the primary
-        // one; a card has one entry, so both stay empty.
+        // A card has one entry, so the secondary and extra definitions stay empty.
         "SecondaryDefinition" to "",
         "ExtraDefinitions" to "",
         "UtilityDictionaries" to JpmnTemplates.definitionList(input.result.senses, setOf(DictType.Utility)),
@@ -88,27 +85,16 @@ internal object JpmnTemplates {
         else -> DictType.Monolingual
     }
 
-    // With opt-first-definition-type "bilingual" the primary dictionary is the first bilingual one, else the first
-    // monolingual one. A card has a single dictionary entry here, so the primary dictionary is that entry's
-    // dictionary unless it is ignored or a utility dictionary.
+    // A card has a single dictionary entry, so it is primary unless ignored or a utility dictionary.
     private fun isPrimary(dictionary: String) = dictType(dictionary).let { it == DictType.Bilingual || it == DictType.Monolingual }
 
     fun primaryTypes(dictionary: String): Set<DictType> = if (isPrimary(dictionary)) setOf(dictType(dictionary)) else emptySet()
 
     /**
-     * `<ol><li data-details="D">…</li></ol>`, or "" when the dictionary is not of one of [types]. [rows] are the word's
-     * rows in that dictionary: a dictionary with one row per sense (yomitan JMdict) gives one `<li>` per row.
+     * `<ol><li data-details="D">…</li></ol>`, or "" when the dictionary is not one of [types]; one `<li>` per row in [rows].
      *
-     * Follows jp-mining-note yomichan_templates/bottom.txt (master, github.com/Aquafina-water-bottle/jp-mining-note):
-     * `_jpmn-get-primary-definition-value` (lines ~291-302) and `jpmn-utility-dictionaries` (~620-640) loop
-     * `{{#each definition.definitions}}` and print `<li data-details="{{dictionary}}">` + `_jpmn-glossary-single` for
-     * every definition of the primary dictionary (resp. of each utility dictionary), so each row is its own `<li>`.
-     * Yomitan's "group" mode (yomidevs/yomitan dec411c, ext/js/language/translator.js `_addTermDefinitions`, `_sortTermDictionaryEntryDefinitions`,
-     * anki-note-data-creator.js `createCachedValue` ~l.570-610) makes each term-bank row one definition with its own
-     * `definitionTags`, ordered by dictionary, then score descending (sense 1 first, the `forms` row, scored lowest,
-     * last). `_flagRedundantDefinitionTags` marks a repeated part of speech `redundant`, but `_jpmn-glossary-single2`
-     * (~l.332-360) loops `definitionTags` without testing `redundant` (only Yomitan's own default template does, with
-     * compact tags), so repeated tags are kept on every `<li>`; the `forms` row is a `<li>` like any other.
+     * Follows jp-mining-note yomichan_templates/bottom.txt (`_jpmn-get-primary-definition-value`, `jpmn-utility-dictionaries`,
+     * `_jpmn-glossary-single2`) and Yomitan dec411c "group" mode: repeated definition tags are kept on every `<li>`.
      */
     fun definitionList(rows: List<TermEntry>, types: Set<DictType>): String {
         val first = rows.firstOrNull() ?: return ""

@@ -3,11 +3,8 @@ package app.shiori.translate
 import android.content.SharedPreferences
 
 /**
- * What the user set up for sentence translation. Stored in the app's main prefs under `translate.*` keys.
- *
- * Translation inside Shiori (under a definition, and in games) needs an OpenAI-compatible server (llama.cpp, LM Studio or
- * Ollama on a PC, or a hosted API). In the reader, the sentence bar's Translate hands the text to the phone's own
- * translator app instead, and does not use these settings.
+ * What the user set up for sentence translation, stored in the main prefs under `translate.*`. Translation inside
+ * Shiori needs an OpenAI-compatible server; the reader's Translate hands text to the phone's own translator instead.
  */
 data class TranslationSettings(
     /** Show the line's translation under the dictionary entry in the popup. */

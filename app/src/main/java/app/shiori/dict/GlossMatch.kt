@@ -64,10 +64,9 @@ private fun containsRun(hay: List<String>, needle: List<String>): Boolean {
 }
 
 /**
- * How early in the entry a gloss line matched, 0 (best) to 7: 0 an exact gloss that is the first of sense 1 (the word's
- * primary meaning), 1 another gloss of sense 1, 2 exact in sense 2 or 3, 3 exact in a later sense, 4 the query as
- * whole words inside a gloss of sense 1 ("to let fly"), 5 the same later, 6 all words but not together, 7 prefix/stem.
- * [index] is the position of the line among the sense's glosses (the index keeps the definition order).
+ * How early in the entry a gloss line matched, 0 (best) to 7: 0 the first gloss of sense 1, 1 another gloss of sense 1,
+ * 2 exact in sense 2 or 3, 3 exact in a later sense, 4 whole words in a gloss of sense 1, 5 the same later, 6 all words
+ * but not together, 7 prefix/stem. [index] is the line's position among the sense's glosses.
  */
 fun glossLevel(kind: MatchKind, sense: Int, index: Int): Int = when (kind) {
     MatchKind.EXACT -> if (sense <= 1) (if (index == 0) 0 else 1) else if (sense <= 3) 2 else 3

@@ -87,8 +87,6 @@ class OcrSessionTest {
     private fun passes() = log.count { it == "update" }
     private fun ocrs() = log.count { it == "ocr" }
 
-    // ---- hotkey mode
-
     @Test
     fun `hotkey mode press runs one capture and OCR and refreshes the layer`() = runTest {
         val s = session()
@@ -172,8 +170,6 @@ class OcrSessionTest {
         assertFalse(log.contains("update"))
     }
 
-    // ---- stops and races
-
     @Test
     fun `stop while a pass is in flight drops its result`() = runTest {
         val gate = CompletableDeferred<Bitmap?>()
@@ -183,8 +179,6 @@ class OcrSessionTest {
         gate.complete(frame); advanceUntilIdle()
         assertFalse(log.contains("update"))
     }
-
-    // ---- races between the background check and the posted update
 
     @Test
     fun `hiding between the check and the posted update shows nothing`() = runTest {
@@ -238,8 +232,6 @@ class OcrSessionTest {
         s.onHotkey(); advanceUntilIdle()
         assertFalse(log.contains("capture"))
     }
-
-    // ---- focus changes
 
     @Test
     fun `after being away a pass runs and rebinds to the newly focused game`() = runTest {
@@ -295,8 +287,6 @@ class OcrSessionTest {
         assertEquals(first + 2, eng.resets)
     }
 
-
-    // ---- live mode (interval)
 
     @Test
     fun `live reads once at start and then every interval, even when nothing changed`() = runTest {
@@ -487,8 +477,6 @@ class OcrSessionTest {
         assertEquals(0, ocrs())
     }
 
-    // ---- hotkey in live mode
-
     @Test
     fun `the hotkey in live mode reads the whole screen once, ignoring regions, and keeps live running`() = runTest {
         mode = OcrMode.LIVE
@@ -527,8 +515,6 @@ class OcrSessionTest {
         assertTrue(s.liveOn)
         s.stop()
     }
-
-    // ---- focus and the gate in live mode
 
     @Test
     fun `a throwing focus read never ends live`() = runTest {

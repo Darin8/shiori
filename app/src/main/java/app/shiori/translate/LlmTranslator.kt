@@ -1,8 +1,6 @@
 package app.shiori.translate
 
-/**
- * LLM runtime: an OpenAI-compatible server. Implementations apply the model's chat template.
- */
+/** LLM runtime: an OpenAI-compatible server. Implementations apply the model's chat template. */
 interface LlmBackend {
     val isLoaded: Boolean
 

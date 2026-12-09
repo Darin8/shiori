@@ -110,14 +110,11 @@ class MainActivity : ComponentActivity() {
     @Volatile private var savedFrames: Boolean? = null
 
     private var ui by mutableStateOf<SetupUi?>(null)
-    /** Bumped to make the dictionary page reload (on resume). */
     private var dictReload by mutableIntStateOf(0)
-    /** Number of imported dictionaries, for the Settings summary. */
     private var dictCount by mutableIntStateOf(0)
     private var dest by mutableStateOf(Dest.Library)
     /** Set when the Dictionary tab is opened from the navigation: its search field takes focus once. */
     private var dictFocus by mutableStateOf(false)
-    /** Bumped on resume so the shelf picks up reading progress. */
     private var shelfReload by mutableIntStateOf(0)
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> runOnUiThread { refresh() } }
@@ -136,8 +133,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         dest = Dest.fromPref(prefs.getString(AppPrefs.MAIN_MODE, null))
         handleIntent(intent)
-        // A recommended dictionary finished importing (possibly while Settings was closed): reload dictionary state
-        // for the Settings summary, the Play checklist and the Dictionary tab.
+        // A recommended dictionary finished importing (possibly while Settings was closed).
         lifecycleScope.launch {
             container.downloads.imports.collect { refreshDictionaries(); dictReload++ }
         }
@@ -266,8 +262,6 @@ class MainActivity : ComponentActivity() {
 
     private fun openRegions() = startActivity(Intent(this, RegionActivity::class.java))
 
-    // --- UI -----------------------------------------------------------------------------------------------------
-
     private val versionName: String by lazy {
         try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     }
@@ -367,7 +361,6 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
-    /** Install AnkiDroid, or ask for access to it. */
     private fun onAnki() {
         val s = ui ?: return
         if (!s.ankiInstalled) {

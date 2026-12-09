@@ -58,11 +58,8 @@ internal fun languageName(code: String) = when (code) {
 }
 
 /**
- * Settings > Translation. In the reader, Translate in the sentence bar opens the phone's own translator and needs
- * nothing here. These settings are for translation inside Shiori (under a definition, and in games), which needs an
- * OpenAI-compatible server: llama-server, LM Studio or Ollama on a PC, or a hosted API.
- *
- * Changes are saved as they are made (text fields a moment after typing) and once more when the page is left.
+ * Settings > Translation, for translation inside Shiori (under a definition, and in games), which needs an
+ * OpenAI-compatible server. Changes are saved as they are made and once more when the page is left.
  */
 @Composable
 fun TranslationPage(

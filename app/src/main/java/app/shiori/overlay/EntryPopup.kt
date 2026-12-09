@@ -138,8 +138,7 @@ class EntryPopup(
         overScrollMode = View.OVER_SCROLL_NEVER
         clipToPadding = false
         setPadding(0, 0, dp(8), 0)
-        // The card does not clip its children (the pager sticks out to the left), so clip the definitions to their own
-        // area here or scrolled text would draw over the header.
+        // The card doesn't clip its children (the pager sticks out left), so clip the definitions to their own area.
         addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ -> v.clipBounds = android.graphics.Rect(0, 0, r - l, b - t) }
     }
 
@@ -295,9 +294,8 @@ class EntryPopup(
             )
         }
         val rows = r.senses.filter { !it.isFormsRow }
-        // A per-sense dictionary (JMdict) has one row per sense, numbered in its tags; the others keep their senses in one row.
-        // A single JMdict row without a number (a one-sense word) is told apart by having its tags only in the row: Jitendex's
-        // part-of-speech and sense tags are inside its glossary.
+        // A per-sense dictionary (JMdict) numbers its rows in their tags; a single unnumbered JMdict row is told apart by
+        // having its tags only in the row (Jitendex keeps its part-of-speech and sense tags inside the glossary).
         val perSense = rows.size > 1 || rows.firstOrNull()?.let { row ->
             row.senseNumber != null ||
                 (g.partsOfSpeech.isEmpty() && g.senses.all { it.tags.isEmpty() } && row.definitionTags.any { it.toIntOrNull() == null })
@@ -341,11 +339,7 @@ class EntryPopup(
         )
     }
 
-    /**
-     * One numbered item per row: the number, the row's part-of-speech and usage tags (its definition tags without the
-     * number, muted), its definition lines, then cross-references ("see: …") on their own muted lines. A lone sense
-     * has no number.
-     */
+    /** One numbered item per row: number, muted part-of-speech and usage tags, definition lines, then "see: …" lines. A lone sense has no number. */
     private fun addSenseRows(rows: List<TermEntry>) {
         // The number column is as wide as the longest label ("10." needs more than "1.").
         val widest = rows.indices.maxOf { i -> (rows[i].senseNumber ?: (i + 1)).toString().length }
