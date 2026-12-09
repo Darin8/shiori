@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import app.shiori.anki.AnkiAddFlow
 import app.shiori.container
 import app.shiori.prefs.AppPrefs
 import app.shiori.capture.CaptureService
@@ -69,7 +70,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         if (::session.isInitialized) session.stop()
         val container = application.container
-        ui = OverlayTapUi(this, container.lookup, container.translation, container.exporter, scope)
+        ui = OverlayTapUi(this, container.lookup, container.translation, AnkiAddFlow(container.exporter), scope)
         session = OcrSession(
             capture = { CaptureService.instance?.captureFrame() },
             ocr = container.ocr,

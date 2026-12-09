@@ -1,5 +1,10 @@
-package app.shiori
+package app.shiori.settings
 
+import app.shiori.translate.ui.TranslationPage
+import app.shiori.dict.ui.DictionaryPage
+import app.shiori.translationSummary
+import app.shiori.SetupUi
+import app.shiori.R
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable

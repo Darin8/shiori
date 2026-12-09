@@ -1,4 +1,4 @@
-package app.shiori
+package app.shiori.play
 
 data class SetupStatus(
     val hotkeyService: Boolean,

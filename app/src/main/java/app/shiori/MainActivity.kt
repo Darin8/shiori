@@ -33,11 +33,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import app.shiori.anki.AnkiAddFlow
 import app.shiori.anki.AnkiExporter
-import app.shiori.anki.AnkiTarget
-import app.shiori.anki.CardInput
-import app.shiori.dict.LookupResult
-import app.shiori.overlay.AddState
+import app.shiori.dict.ui.DictionaryHost
+import app.shiori.dict.ui.DictionaryScreen
+import app.shiori.overlay.RegionActivity
+import app.shiori.play.PlayActions
+import app.shiori.play.PlayScreen
+import app.shiori.play.SetupStatus
+import app.shiori.settings.SettingsHost
+import app.shiori.settings.SettingsPage
+import app.shiori.settings.SettingsScreen
+import app.shiori.translate.ui.languageName
 import app.shiori.book.LibraryScreen
 import app.shiori.book.ReaderActivity
 import app.shiori.capture.CaptureService
@@ -93,6 +100,7 @@ enum class Dest(val pref: String, val label: String, @DrawableRes val icon: Int,
 class MainActivity : ComponentActivity() {
     private val container by lazy { application.container }
     private val prefs: SharedPreferences get() = container.prefs
+    private val anki by lazy { AnkiAddFlow(container.exporter) }
     @Volatile private var pendingConsent = false
     @Volatile private var dictTitles: List<String> = emptyList()
     /** Whether a saved frame exists on disk; null until the first background listing. */
@@ -159,6 +167,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        anki.invalidate() // AnkiDroid may have been installed or allowed meanwhile
         refreshDictionaries()
         container.glossIndexer.start()
         refreshSavedFrames()
@@ -291,8 +300,8 @@ class MainActivity : ComponentActivity() {
                 startIndex = { container.glossIndexer.start() },
                 loadHistory = { prefs.getString(AppPrefs.DICT_HISTORY, null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList() },
                 saveHistory = { prefs.edit().putString(AppPrefs.DICT_HISTORY, it.joinToString("\n")).apply() },
-                ankiState = ::ankiState,
-                ankiAdd = ::ankiAdd,
+                ankiState = anki::state,
+                ankiAdd = { r -> anki.add(r, "", 0, null) },
                 onAddDictionary = {
                     settingsPage = SettingsPage.Dictionaries
                     select(Dest.Settings)
@@ -337,18 +346,6 @@ class MainActivity : ComponentActivity() {
             HotkeyButtonAction.CANCEL_RECORDING -> HotkeyService.recording = false
         }
         refresh()
-    }
-
-    /** Add-button state for a dictionary entry (blocking; off the main thread): AnkiDroid's target and a duplicate check. */
-    private fun ankiState(r: LookupResult): Pair<AddState, String?> = when (val t = container.exporter.target()) {
-        is AnkiTarget.Unavailable -> AddState.UNAVAILABLE to t.label
-        is AnkiTarget.Ok -> (if (container.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
-    }
-
-    /** Adds a dictionary entry to Anki without sentence or picture (blocking; off the main thread). */
-    private fun ankiAdd(r: LookupResult): Boolean = when (val t = container.exporter.target()) {
-        is AnkiTarget.Unavailable -> false
-        is AnkiTarget.Ok -> container.exporter.add(t, CardInput(r, "", 0, ""), null) != null
     }
 
     /** Install AnkiDroid, or ask for access to it. */

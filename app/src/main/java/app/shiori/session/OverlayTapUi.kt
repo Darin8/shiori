@@ -8,11 +8,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import app.shiori.MainActivity
-import app.shiori.anki.AnkiExporter
+import app.shiori.anki.AnkiAddFlow
 import app.shiori.dict.Lookup
 import app.shiori.translate.TranslationController
-import app.shiori.anki.AnkiTarget
-import app.shiori.anki.CardInput
+import app.shiori.translate.lineTranslation
 import app.shiori.dict.LookupResult
 import app.shiori.layout.TextBlocks
 import app.shiori.ocr.OcrLine
@@ -30,7 +29,7 @@ class OverlayTapUi(
     private val context: Context,
     private val lookup: Lookup,
     private val translation: TranslationController,
-    private val exporter: AnkiExporter,
+    private val anki: AnkiAddFlow,
     private val scope: CoroutineScope,
 ) : TapUi {
     private val main = Handler(Looper.getMainLooper())
@@ -38,7 +37,6 @@ class OverlayTapUi(
     private var frame: Bitmap? = null
     private var popup: EntryPopup? = null
     private var tapSeq = 0
-    @Volatile private var targetCache: AnkiTarget? = null
     @Volatile private var popupShown = false
 
     override val popupOpen: Boolean get() = popupShown
@@ -68,7 +66,7 @@ class OverlayTapUi(
 
     private fun apply(frame: Bitmap, lines: List<OcrLine>) {
         this.frame = frame
-        targetCache = null
+        anki.invalidate()
         overlay.update(frame.width, frame.height, lines, onOutside = { clearSelection() }) { hit -> onTap(lines, hit) }
     }
 
@@ -79,7 +77,7 @@ class OverlayTapUi(
     override fun clear() {
         main.post {
             tapSeq++
-            targetCache = null
+            anki.invalidate()
             setPopup(null)
             frame = null
             deferred = null
@@ -145,15 +143,7 @@ class OverlayTapUi(
         scope.launch(Dispatchers.IO) {
             if (!translation.canTranslate()) return@launch
             main.post { if (popup === p) p.setTranslation(LineTranslation.Pending) }
-            val shown = try {
-                val block = TextBlocks.around(lines, lineIndex, frameWidth)
-                LineTranslation.Done(translation.translateText(block.text).text)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "translation failed", e)
-                LineTranslation.Failed("Translation unavailable")
-            }
+            val shown = lineTranslation { translation.translateText(TextBlocks.around(lines, lineIndex, frameWidth).text) }
             main.post { if (popup === p) p.setTranslation(shown) }
         }
     }
@@ -161,8 +151,8 @@ class OverlayTapUi(
     /** Background AnkiDroid check; ignored if the user moved on (other word, other entry, closed). */
     private fun check(p: EntryPopup, r: LookupResult) {
         val seq = tapSeq
-        scope.launch(Dispatchers.Default) {
-            val (s, l) = addState(r)
+        scope.launch {
+            val (s, l) = anki.state(r)
             main.post { if (seq == tapSeq && popup === p && p.current() === r) p.setAddState(s, l) }
         }
     }
@@ -174,28 +164,13 @@ class OverlayTapUi(
         return RectF(boxes.minOf { it.left }, boxes.minOf { it.top }, boxes.maxOf { it.right }, boxes.maxOf { it.bottom })
     }
 
-    /** AnkiDroid target, looked up once per snapshot (until an add fails). Blocking; off the main thread. */
-    private fun target(): AnkiTarget = targetCache ?: exporter.target().also { targetCache = it }
-
-    /** Blocking (AnkiDroid provider); call off the main thread. */
-    private fun addState(r: LookupResult): Pair<AddState, String?> =
-        when (val t = target()) {
-            is AnkiTarget.Unavailable -> AddState.UNAVAILABLE to t.label
-            is AnkiTarget.Ok ->
-                (if (exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
-        }
-
     private fun add(p: EntryPopup, line: OcrLine, hit: Hit, r: LookupResult) {
         val shot = frame ?: return
-        scope.launch(Dispatchers.Default) {
-            val id = when (val t = target()) {
-                is AnkiTarget.Unavailable -> null
-                is AnkiTarget.Ok -> exporter.add(t, CardInput(r, line.text, hit.charIndex, ""), shot)
-            }
-            if (id == null) targetCache = null
+        scope.launch {
+            val added = anki.add(r, line.text, hit.charIndex, shot)
             main.post {
                 if (popup !== p || p.current() !== r) return@post
-                if (id != null) p.setAddState(AddState.ADDED) else p.setAddState(AddState.UNAVAILABLE, "Add failed")
+                if (added) p.setAddState(AddState.ADDED) else p.setAddState(AddState.UNAVAILABLE, "Add failed")
             }
         }
     }

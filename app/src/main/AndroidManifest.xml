@@ -41,7 +41,7 @@
             </intent-filter>
         </activity>
         <activity
-            android:name=".RegionActivity"
+            android:name=".overlay.RegionActivity"
             android:exported="false" />
         <activity
             android:name=".book.ReaderActivity"

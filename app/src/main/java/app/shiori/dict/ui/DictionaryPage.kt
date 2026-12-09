@@ -1,4 +1,4 @@
-package app.shiori
+package app.shiori.dict.ui
 
 import android.net.Uri
 import android.util.Log
@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.shiori.R
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.dict.DownloadState
 import app.shiori.dict.RecommendedDictionary
