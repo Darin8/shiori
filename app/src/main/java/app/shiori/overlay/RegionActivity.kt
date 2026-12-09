@@ -1,5 +1,6 @@
-package app.shiori
+package app.shiori.overlay
 
+import app.shiori.container
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
@@ -21,13 +22,6 @@ import android.widget.TextView
 import app.shiori.capture.FrameFiles
 import app.shiori.prefs.AppPrefs
 import app.shiori.ocr.Box
-import app.shiori.overlay.RegionHit
-import app.shiori.overlay.hitTestRegions
-import app.shiori.overlay.moveBox
-import app.shiori.overlay.parseRegions
-import app.shiori.overlay.removeRegion
-import app.shiori.overlay.resizeBox
-import app.shiori.overlay.serializeRegions
 import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
 import java.io.File

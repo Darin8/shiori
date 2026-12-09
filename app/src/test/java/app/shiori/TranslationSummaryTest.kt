@@ -1,6 +1,7 @@
 package app.shiori
 
 import app.shiori.translate.TranslationSettings
+import app.shiori.translate.ui.directionLabel
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

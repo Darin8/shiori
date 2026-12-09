@@ -14,14 +14,14 @@ import java.io.File
  * Adds cards to AnkiDroid through its API. Every function that touches the API is blocking (it hits a
  * ContentProvider) and must be called off the main thread.
  */
-class AnkiExporter(private val context: Context) {
+class AnkiExporter(private val context: Context) : AnkiCardStore {
     private val tag = "Shiori"
 
     private fun packageName(): String? = AddContentApi.getAnkiDroidPackageName(context)
 
     private fun permitted() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    fun target(): AnkiTarget {
+    override fun target(): AnkiTarget {
         val installed = packageName() != null
         val permitted = permitted()
         if (!installed || !permitted) return resolveTarget(installed, permitted, emptyMap(), emptyMap()) { emptyList() }
@@ -37,7 +37,7 @@ class AnkiExporter(private val context: Context) {
     }
 
     /** Whether a note with this first-field value exists anywhere in the collection (this note type). */
-    fun isDuplicate(t: AnkiTarget.Ok, key: String): Boolean = try {
+    override fun isDuplicate(t: AnkiTarget.Ok, key: String): Boolean = try {
         AddContentApi(context).findDuplicateNotes(t.modelId, key).isNotEmpty()
     } catch (e: Exception) {
         Log.e(tag, "AnkiDroid duplicate check failed", e)
@@ -45,7 +45,7 @@ class AnkiExporter(private val context: Context) {
     }
 
     /** Returns the new note id, or null on failure. Without a [frame] (a word added from the dictionary) there is no picture. */
-    fun add(t: AnkiTarget.Ok, input: CardInput, frame: Bitmap?): Long? {
+    override fun add(t: AnkiTarget.Ok, input: CardInput, frame: Bitmap?): Long? {
         if (frame == null) {
             return try {
                 val fields = buildFields(input, t.fieldNames)

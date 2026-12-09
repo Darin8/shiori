@@ -8,7 +8,7 @@ class ReaderHeadersTest {
     fun bookResponsesAllowTheReaderPageOrigin() {
         assertEquals(
             mapOf("Access-Control-Allow-Origin" to "https://appassets.shiori"),
-            ReaderActivity.bookHeaders(),
+            bookHeaders(),
         )
     }
 }

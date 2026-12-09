@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.test.core.app.ApplicationProvider
+import app.shiori.dict.ui.dictMeta
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

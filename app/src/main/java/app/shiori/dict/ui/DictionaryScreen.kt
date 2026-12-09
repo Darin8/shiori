@@ -1,18 +1,14 @@
-package app.shiori
+package app.shiori.dict.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -39,18 +35,17 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,13 +53,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -72,14 +62,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import app.shiori.R
 import app.shiori.dict.HitSummary
-import app.shiori.dict.LookupResult
 import app.shiori.dict.QueryKind
 import app.shiori.dict.SearchHit
 import app.shiori.dict.classifyQuery
-import app.shiori.overlay.AddState
-import app.shiori.overlay.EntryPopup
 import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.ScreenTopBar
 import app.shiori.ui.focusRing
@@ -88,31 +75,11 @@ import app.shiori.ui.windowWidthDp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** What the Dictionary destination needs from the activity. The search and Anki functions block: they run on Dispatchers.IO. */
-class DictionaryHost(
-    val search: (query: String, englishReady: Boolean, cancelled: () -> Boolean) -> List<SearchHit>,
-    val describe: (SearchHit) -> HitSummary,
-    val entryResults: (expression: String, reading: String) -> List<LookupResult>,
-    val enabledCount: () -> Int,
-    /** Progress of the English index: -1 not checked yet, 0..99 building, 100 ready. */
-    val indexPercent: StateFlow<Int>,
-    val startIndex: () -> Unit,
-    val loadHistory: () -> List<String>,
-    val saveHistory: (List<String>) -> Unit,
-    val ankiState: (LookupResult) -> Pair<AddState, String?>,
-    val ankiAdd: (LookupResult) -> Boolean,
-    val onAddDictionary: () -> Unit,
-)
 
 private const val TWO_PANE_DP = 840
 private const val PAGE = 50
 private const val HISTORY_MAX = 20
-
-private data class OpenEntry(val expression: String, val reading: String)
 
 private val OpenEntrySaver = listSaver<OpenEntry?, String>(
     save = { if (it == null) emptyList() else listOf(it.expression, it.reading) },
@@ -457,69 +424,4 @@ private fun ResultRow(hit: SearchHit, summary: HitSummary?, selected: Boolean, o
         colors = ListItemDefaults.colors(containerColor = if (selected) scheme.secondaryContainer else Color.Transparent),
         modifier = Modifier.clip(shape).focusRing(shape).clickable(role = Role.Button, onClick = onClick),
     )
-}
-
-/** The full entry: the same popup view as the overlay and the reader, sized to the page, with the Anki Add button. */
-@Composable
-private fun EntryDetailBody(host: DictionaryHost, open: OpenEntry, onClose: () -> Unit, modifier: Modifier) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val results by produceState<List<LookupResult>?>(null, open) {
-        value = null
-        value = withContext(Dispatchers.IO) { host.entryResults(open.expression, open.reading) }
-    }
-    BoxWithConstraints(modifier, contentAlignment = Alignment.TopStart) {
-        val res = results
-        val density = LocalDensity.current
-        val margin = screenMargin()
-        when {
-            res == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-            res.isEmpty() -> Text(
-                "“${open.expression}” is not in your enabled dictionaries any more.",
-                style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(margin),
-            )
-            else -> {
-                // The popup's own 8dp shadow padding sits inside its width.
-                val widthPx = with(density) { minOf(maxWidth - (margin - 8.dp) * 2, 656.dp).roundToPx() }
-                val heightPx = with(density) { maxHeight.roundToPx() }
-                val popup = remember(res, widthPx) {
-                    lateinit var p: EntryPopup
-                    p = EntryPopup(
-                        context, res, AddState.CHECKING,
-                        onAdd = { r ->
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) { host.ankiAdd(r) }
-                                if (p.current() === r) p.setAddState(if (ok) AddState.ADDED else AddState.UNAVAILABLE, if (ok) null else "Add failed")
-                            }
-                        },
-                        widthOverridePx = widthPx, maxHeightFraction = 1f,
-                    )
-                    p.onClose = onClose
-                    p
-                }
-                LaunchedEffect(popup) {
-                    suspend fun check(r: LookupResult) {
-                        val (s, label) = withContext(Dispatchers.IO) { host.ankiState(r) }
-                        if (popup.current() === r) popup.setAddState(s, label)
-                    }
-                    popup.onIndexChanged = { r ->
-                        popup.setAddState(AddState.CHECKING)
-                        scope.launch { check(r) }
-                    }
-                    check(popup.current())
-                }
-                val gamepad = remember { FocusRequester() }
-                LaunchedEffect(popup) { try { gamepad.requestFocus() } catch (e: IllegalStateException) { } }
-                AndroidView(
-                    factory = { popup.view },
-                    update = { popup.limitHeight(heightPx) },
-                    modifier = Modifier
-                        .padding(start = margin - 8.dp)
-                        .focusRequester(gamepad)
-                        .onPreviewKeyEvent { e -> e.type == KeyEventType.KeyDown && popup.onKey(e.nativeKeyEvent.keyCode) }
-                        .focusable()
-                )
-            }
-        }
-    }
 }

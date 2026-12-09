@@ -1,5 +1,8 @@
-package app.shiori
+package app.shiori.play
 
+import app.shiori.needsRegionForLive
+import app.shiori.SetupUi
+import app.shiori.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

@@ -1,5 +1,7 @@
 package app.shiori
 
+import app.shiori.play.SetupStatus
+import app.shiori.play.missing
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
