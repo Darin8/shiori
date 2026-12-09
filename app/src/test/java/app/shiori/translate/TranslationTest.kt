@@ -101,7 +101,7 @@ class TranslationTest {
     }
 
     @Test fun `a book request carries context and no game history`() {
-        val r = app.shiori.bookRequest("猫だ。", "前の文。", jaEn)
+        val r = bookRequest("猫だ。", "前の文。", jaEn)
         assertEquals("前の文。", r.context)
         assertTrue(r.history.isEmpty())
     }

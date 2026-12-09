@@ -47,6 +47,7 @@ import app.shiori.hotkey.HotkeyButtonAction
 import app.shiori.hotkey.HotkeyService
 import app.shiori.hotkey.hotkeyButtonAction
 import app.shiori.overlay.parseRegions
+import app.shiori.prefs.AppPrefs
 import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
@@ -90,8 +91,8 @@ enum class Dest(val pref: String, val label: String, @DrawableRes val icon: Int,
 
 /** Single activity: Library, Dictionary, Play and Settings behind a navigation bar (narrow windows) or rail (wide ones). */
 class MainActivity : ComponentActivity() {
-    private val app get() = application as ShioriApp
-    private val prefs: SharedPreferences get() = app.prefs
+    private val container by lazy { application.container }
+    private val prefs: SharedPreferences get() = container.prefs
     @Volatile private var pendingConsent = false
     @Volatile private var dictTitles: List<String> = emptyList()
     /** Whether a saved frame exists on disk; null until the first background listing. */
@@ -122,12 +123,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        dest = Dest.fromPref(prefs.getString(PREF_MODE, null))
+        dest = Dest.fromPref(prefs.getString(AppPrefs.MAIN_MODE, null))
         handleIntent(intent)
         // A recommended dictionary finished importing (possibly while Settings was closed): reload dictionary state
         // for the Settings summary, the Play checklist and the Dictionary tab.
         lifecycleScope.launch {
-            app.downloads.imports.collect { refreshDictionaries(); dictReload++ }
+            container.downloads.imports.collect { refreshDictionaries(); dictReload++ }
         }
         setContent { SumiTheme { ui?.let { Root(it) } } }
         val notificationsGranted =
@@ -153,13 +154,13 @@ class MainActivity : ComponentActivity() {
 
     private fun select(d: Dest) {
         dest = d
-        prefs.edit().putString(PREF_MODE, d.pref).apply()
+        prefs.edit().putString(AppPrefs.MAIN_MODE, d.pref).apply()
     }
 
     override fun onResume() {
         super.onResume()
         refreshDictionaries()
-        app.glossIndexer.start()
+        container.glossIndexer.start()
         refreshSavedFrames()
         dictReload++
         shelfReload++
@@ -184,23 +185,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun snapshot(): SetupUi {
-        val keys = prefs.getString(HotkeyService.PREF_KEYS, null)
+        val keys = prefs.getString(AppPrefs.HOTKEY_KEYS, null)
             ?.split(',')
             ?.mapNotNull { it.trim().toIntOrNull() }
             ?.toSet()
             ?: emptySet()
-        val mem = app.latestFrame
-        val pkg = mem?.pkg ?: prefs.getString("last_frame_package", null)
+        val mem = container.captureFrames.latest
+        val pkg = mem?.pkg ?: prefs.getString(AppPrefs.LAST_FRAME_PACKAGE, null)
         return SetupUi(
             status = SetupStatus(hotkeyService = accessibilityEnabled(), hotkeyKeys = keys, dictionaries = dictTitles),
-            mode = OcrMode.fromPref(prefs.getString(LiveInterval.PREF_MODE, null)),
-            intervalSeconds = LiveInterval.fromPref(prefs.getInt(LiveInterval.PREF_SECONDS, LiveInterval.DEFAULT)),
+            mode = OcrMode.fromPref(prefs.getString(AppPrefs.OCR_MODE, null)),
+            intervalSeconds = LiveInterval.fromPref(prefs.getInt(AppPrefs.LIVE_INTERVAL_SEC, LiveInterval.DEFAULT)),
             recording = HotkeyService.recording && HotkeyService.instance != null,
-            regionCount = if (pkg == null) 0 else parseRegions(prefs.getString("region:$pkg", null)).size,
+            regionCount = if (pkg == null) 0 else parseRegions(prefs.getString(AppPrefs.regionKey(pkg), null)).size,
             hasFrame = pkg != null && frameAvailable(mem != null, savedFrames),
             ankiInstalled = AddContentApi.getAnkiDroidPackageName(this) != null,
             ankiPermitted = checkSelfPermission(AnkiExporter.PERMISSION) == PackageManager.PERMISSION_GRANTED,
-            saveFrames = prefs.getBoolean(HotkeyService.PREF_SAVE_FRAMES, true),
+            saveFrames = prefs.getBoolean(AppPrefs.SAVE_FRAMES, true),
             sessionActive = CaptureService.instance?.hasProjection == true,
             translation = TranslationSettings.load(prefs),
         )
@@ -224,7 +225,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshDictionaries() {
         Thread {
-            val infos = app.dictionaryDb.dictionaryInfos()
+            val infos = container.dictionaryDb.dictionaryInfos()
             dictTitles = infos.filter { it.enabled }.map { it.title }
             runOnUiThread { dictCount = infos.size; refresh() }
         }.start()
@@ -260,8 +261,8 @@ class MainActivity : ComponentActivity() {
                 window.decorView.postDelayed({ refresh() }, 300)
             },
             onSetRegion = ::openRegions, // closes itself when there is no frame yet
-            onMode = { m -> if (m != s.mode) prefs.edit().putString(LiveInterval.PREF_MODE, m.pref).apply() },
-            onInterval = { v -> if (v != s.intervalSeconds) prefs.edit().putInt(LiveInterval.PREF_SECONDS, v).apply() },
+            onMode = { m -> if (m != s.mode) prefs.edit().putString(AppPrefs.OCR_MODE, m.pref).apply() },
+            onInterval = { v -> if (v != s.intervalSeconds) prefs.edit().putInt(AppPrefs.LIVE_INTERVAL_SEC, v).apply() },
             onHotkey = ::onHotkey,
             onAllowAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             onAddDictionary = {
@@ -270,25 +271,26 @@ class MainActivity : ComponentActivity() {
             },
         )
         val host = SettingsHost(
-            db = { app.dictionaryDb },
+            db = { container.dictionaryDb },
+            downloads = container.downloads,
             dictReload = dictReload,
             onDictChanged = { refreshDictionaries() },
             onAnki = ::onAnki,
-            translate = { line -> withContext(Dispatchers.IO) { app.translateText(line).text } },
+            translate = { line -> withContext(Dispatchers.IO) { container.translation.translateText(line).text } },
             saveTranslation = { it.save(prefs) },
-            setSaveFrames = { on -> prefs.edit().putBoolean(HotkeyService.PREF_SAVE_FRAMES, on).apply() },
+            setSaveFrames = { on -> prefs.edit().putBoolean(AppPrefs.SAVE_FRAMES, on).apply() },
             versionName = versionName,
         )
         val dictionary = remember {
             DictionaryHost(
-                search = { q, english, cancelled -> app.dictSearch.search(q, english, cancelled = cancelled) },
-                describe = { app.dictSearch.describe(it) },
-                entryResults = { e, r -> app.dictSearch.entryResults(e, r) },
-                enabledCount = { app.dictionaryDb.enabledDictionaries().size },
-                indexPercent = app.glossIndexer.percent,
-                startIndex = { app.glossIndexer.start() },
-                loadHistory = { prefs.getString(PREF_DICT_HISTORY, null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList() },
-                saveHistory = { prefs.edit().putString(PREF_DICT_HISTORY, it.joinToString("\n")).apply() },
+                search = { q, english, cancelled -> container.dictSearch.search(q, english, cancelled = cancelled) },
+                describe = { container.dictSearch.describe(it) },
+                entryResults = { e, r -> container.dictSearch.entryResults(e, r) },
+                enabledCount = { container.dictionaryDb.enabledDictionaries().size },
+                indexPercent = container.glossIndexer.percent,
+                startIndex = { container.glossIndexer.start() },
+                loadHistory = { prefs.getString(AppPrefs.DICT_HISTORY, null)?.split('\n')?.filter { it.isNotEmpty() } ?: emptyList() },
+                saveHistory = { prefs.edit().putString(AppPrefs.DICT_HISTORY, it.joinToString("\n")).apply() },
                 ankiState = ::ankiState,
                 ankiAdd = ::ankiAdd,
                 onAddDictionary = {
@@ -317,7 +319,7 @@ class MainActivity : ComponentActivity() {
                 layoutType = if (wide) NavigationSuiteType.NavigationRail else NavigationSuiteType.NavigationBar,
             ) {
                 when (dest) {
-                    Dest.Library -> LibraryScreen(library = { app.library }, reloadKey = shelfReload) {
+                    Dest.Library -> LibraryScreen(library = { container.library }, reloadKey = shelfReload) {
                         ReaderActivity.open(this@MainActivity, it.id)
                     }
                     Dest.Dictionary -> DictionaryScreen(dictionary, dictFocus) { dictFocus = false }
@@ -338,34 +340,31 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Add-button state for a dictionary entry (blocking; off the main thread): AnkiDroid's target and a duplicate check. */
-    private fun ankiState(r: LookupResult): Pair<AddState, String?> = when (val t = app.exporter.target()) {
+    private fun ankiState(r: LookupResult): Pair<AddState, String?> = when (val t = container.exporter.target()) {
         is AnkiTarget.Unavailable -> AddState.UNAVAILABLE to t.label
-        is AnkiTarget.Ok -> (if (app.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
+        is AnkiTarget.Ok -> (if (container.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
     }
 
     /** Adds a dictionary entry to Anki without sentence or picture (blocking; off the main thread). */
-    private fun ankiAdd(r: LookupResult): Boolean = when (val t = app.exporter.target()) {
+    private fun ankiAdd(r: LookupResult): Boolean = when (val t = container.exporter.target()) {
         is AnkiTarget.Unavailable -> false
-        is AnkiTarget.Ok -> app.exporter.add(t, CardInput(r, "", 0, ""), null) != null
+        is AnkiTarget.Ok -> container.exporter.add(t, CardInput(r, "", 0, ""), null) != null
     }
 
     /** Install AnkiDroid, or ask for access to it. */
     private fun onAnki() {
         val s = ui ?: return
         if (!s.ankiInstalled) {
-            try { startActivity(app.exporter.installIntent()) } catch (e: Exception) {
+            try { startActivity(container.exporter.installIntent()) } catch (e: Exception) {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://f-droid.org/packages/com.ichi2.anki/")))
             }
-        } else permissions.launch(app.exporter.requestPermissionIntent())
+        } else permissions.launch(container.exporter.requestPermissionIntent())
     }
 
     companion object {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
         /** Set by the session notification: open on Play. */
         const val EXTRA_OPEN_PLAY = "open_play"
-        const val PREF_MODE = "main.mode"
-        /** Recent dictionary searches, newest first, one per line. */
-        const val PREF_DICT_HISTORY = "dict.history"
     }
 }
 

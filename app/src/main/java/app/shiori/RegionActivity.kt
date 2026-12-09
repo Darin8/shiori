@@ -19,7 +19,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.shiori.capture.FrameFiles
-import app.shiori.hotkey.HotkeyService
+import app.shiori.prefs.AppPrefs
 import app.shiori.ocr.Box
 import app.shiori.overlay.RegionHit
 import app.shiori.overlay.hitTestRegions
@@ -157,14 +157,14 @@ class RegionActivity : Activity() {
         super.onCreate(savedInstanceState)
         val pal = Sumi.palette(this)
         window.setBackgroundDrawable(ColorDrawable(pal.surface))
-        val prefs = getSharedPreferences(HotkeyService.PREFS, Context.MODE_PRIVATE)
+        val prefs = container.prefs
         // The in-memory frame wins; otherwise the newest saved PNG of the last saved package.
-        val mem = (application as ShioriApp).latestFrame
-        val pkg = if (mem != null) mem.pkg else prefs.getString("last_frame_package", null)
+        val mem = container.captureFrames.latest
+        val pkg = if (mem != null) mem.pkg else prefs.getString(AppPrefs.LAST_FRAME_PACKAGE, null)
         val bmp = if (mem != null) mem.bitmap else
             FrameFiles.newest(File(getExternalFilesDir(null), "frames"))?.let { BitmapFactory.decodeFile(it.path) }
         if (pkg == null || bmp == null) { finish(); return }
-        val key = "region:$pkg"
+        val key = AppPrefs.regionKey(pkg)
         val drag = DragView(this, pal, bmp, parseRegions(prefs.getString(key, null)))
         val dp = { v: Int -> Math.round(Sumi.dp(this, v.toFloat())) }
 

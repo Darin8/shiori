@@ -8,7 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import app.shiori.MainActivity
-import app.shiori.ShioriApp
+import app.shiori.anki.AnkiExporter
+import app.shiori.dict.Lookup
+import app.shiori.translate.TranslationController
 import app.shiori.anki.AnkiTarget
 import app.shiori.anki.CardInput
 import app.shiori.dict.LookupResult
@@ -26,7 +28,9 @@ import kotlinx.coroutines.launch
 /** Real [TapUi]: tap layer over the game, tap to look up, popup, add to Anki. View work runs on the main thread. */
 class OverlayTapUi(
     private val context: Context,
-    private val app: ShioriApp,
+    private val lookup: Lookup,
+    private val translation: TranslationController,
+    private val exporter: AnkiExporter,
     private val scope: CoroutineScope,
 ) : TapUi {
     private val main = Handler(Looper.getMainLooper())
@@ -103,7 +107,7 @@ class OverlayTapUi(
         val seq = ++tapSeq
         val frameWidth = frame?.width ?: 0
         scope.launch(Dispatchers.Default) {
-            val results = try { app.lookup.at(line.text, hit.charIndex) } catch (e: Exception) {
+            val results = try { lookup.at(line.text, hit.charIndex) } catch (e: Exception) {
                 Log.e(TAG, "lookup failed", e); emptyList()
             }
             main.post {
@@ -137,13 +141,13 @@ class OverlayTapUi(
      * Off unless an engine is set up; re-tapping the same block hits the translation cache.
      */
     private fun translate(p: EntryPopup, lines: List<OcrLine>, lineIndex: Int, frameWidth: Int) {
-        if (!app.translationSettings.showInPopup) return
+        if (!translation.settings.showInPopup) return
         scope.launch(Dispatchers.IO) {
-            if (!app.canTranslate()) return@launch
+            if (!translation.canTranslate()) return@launch
             main.post { if (popup === p) p.setTranslation(LineTranslation.Pending) }
             val shown = try {
                 val block = TextBlocks.around(lines, lineIndex, frameWidth)
-                LineTranslation.Done(app.translateText(block.text).text)
+                LineTranslation.Done(translation.translateText(block.text).text)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -171,14 +175,14 @@ class OverlayTapUi(
     }
 
     /** AnkiDroid target, looked up once per snapshot (until an add fails). Blocking; off the main thread. */
-    private fun target(): AnkiTarget = targetCache ?: app.exporter.target().also { targetCache = it }
+    private fun target(): AnkiTarget = targetCache ?: exporter.target().also { targetCache = it }
 
     /** Blocking (AnkiDroid provider); call off the main thread. */
     private fun addState(r: LookupResult): Pair<AddState, String?> =
         when (val t = target()) {
             is AnkiTarget.Unavailable -> AddState.UNAVAILABLE to t.label
             is AnkiTarget.Ok ->
-                (if (app.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
+                (if (exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
         }
 
     private fun add(p: EntryPopup, line: OcrLine, hit: Hit, r: LookupResult) {
@@ -186,7 +190,7 @@ class OverlayTapUi(
         scope.launch(Dispatchers.Default) {
             val id = when (val t = target()) {
                 is AnkiTarget.Unavailable -> null
-                is AnkiTarget.Ok -> app.exporter.add(t, CardInput(r, line.text, hit.charIndex, ""), shot)
+                is AnkiTarget.Ok -> exporter.add(t, CardInput(r, line.text, hit.charIndex, ""), shot)
             }
             if (id == null) targetCache = null
             main.post {

@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.shiori.dict.DictionaryDownloads
 import app.shiori.dict.DownloadState
 import app.shiori.dict.RecommendedDictionary
 import app.shiori.dict.formatProgress
@@ -68,6 +69,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DictionaryPage(
     db: () -> DictionaryDb,
+    downloads: DictionaryDownloads,
     modifier: Modifier = Modifier,
     reloadKey: Any? = null,
     onChanged: () -> Unit = {},
@@ -81,7 +83,6 @@ fun DictionaryPage(
     var deleting by remember { mutableStateOf<DictInfo?>(null) }
     val margin = screenMargin()
     // Downloads run in the app-level holder, so they survive leaving this page; the page starts, cancels and observes.
-    val downloads = remember { (context.applicationContext as ShioriApp).downloads }
     val download by downloads.state.collectAsState()
     val imports by downloads.imports.collectAsState()
 
