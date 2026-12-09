@@ -1,0 +1,53 @@
+package app.shiori
+
+import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
+import app.shiori.anki.AnkiExporter
+import app.shiori.book.Library
+import app.shiori.capture.CapturedFrameHolder
+import app.shiori.dict.Deinflector
+import app.shiori.dict.DictSearch
+import app.shiori.dict.DictionaryDb
+import app.shiori.dict.DictionaryDownloads
+import app.shiori.dict.GlossIndexer
+import app.shiori.dict.Lookup
+import app.shiori.ocr.defaultOcrEngine
+import app.shiori.prefs.AppPrefs
+import app.shiori.translate.TranslationController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import java.io.File
+
+/**
+ * Builds the app-scoped objects once and hands them to the components that need them (manual dependency injection).
+ * Components read it once at their edge ([container]) and pass what they use further down.
+ */
+class AppContainer(private val app: Application) {
+    /** For startup and app-lifetime jobs; never cancelled. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val prefs: SharedPreferences by lazy { app.getSharedPreferences(AppPrefs.FILE, Context.MODE_PRIVATE) }
+
+    val dictionaryDb by lazy { DictionaryDb(app) }
+    val deinflector by lazy {
+        Deinflector(app.assets.open("japanese-transforms.json").bufferedReader().use { it.readText() })
+    }
+    val lookup by lazy { Lookup(dictionaryDb, deinflector) }
+    val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
+    /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
+    val glossIndexer by lazy { GlossIndexer(dictionaryDb) }
+    /** Recommended-dictionary downloads; they outlive the Settings page. */
+    val downloads by lazy { DictionaryDownloads(app.cacheDir, { dictionaryDb }) }
+
+    val ocr by lazy { defaultOcrEngine(app) }
+    val exporter by lazy { AnkiExporter(app) }
+    val library by lazy { Library(File(app.filesDir, "books")) }
+
+    val captureFrames = CapturedFrameHolder()
+    val translation by lazy { TranslationController(prefs, scope) }
+}
+
+/** The container of the app this context belongs to. Read it once at a component's edge, not inside logic. */
+val Context.container: AppContainer get() = (applicationContext as ShioriApp).container

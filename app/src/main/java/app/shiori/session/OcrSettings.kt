@@ -13,8 +13,6 @@ enum class OcrMode(val pref: String, val label: String) {
 object LiveInterval {
     val choices = listOf(1, 2, 3, 5)
     const val DEFAULT = 3
-    const val PREF_MODE = "ocrMode"
-    const val PREF_SECONDS = "liveIntervalSec"
 
     fun fromPref(v: Int): Int = if (v in choices) v else DEFAULT
 }

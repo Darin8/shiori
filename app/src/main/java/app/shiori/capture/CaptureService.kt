@@ -24,6 +24,7 @@ import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.IntentCompat
 import app.shiori.MainActivity
+import app.shiori.container
 import app.shiori.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,7 +148,7 @@ class CaptureService : Service() {
         if (instance === this) instance = null
         if (wasRunning) {
             // Translation context belongs to one play session.
-            (application as? app.shiori.ShioriApp)?.contextRing?.clear()
+            application.container.translation.clearContext()
             listener?.onSessionStopped()
         }
     }

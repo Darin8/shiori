@@ -18,7 +18,8 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
-import app.shiori.ShioriApp
+import app.shiori.container
+import app.shiori.prefs.AppPrefs
 import app.shiori.capture.CaptureService
 import app.shiori.capture.CapturedFrame
 import app.shiori.capture.FrameFiles
@@ -56,33 +57,33 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     private lateinit var ui: OverlayTapUi
     private lateinit var session: OcrSession
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == PREF_KEYS) matcher.keys = loadKeys(prefs)
-        val liveSettingChanged = key == LiveInterval.PREF_MODE || key == LiveInterval.PREF_SECONDS
+        if (key == AppPrefs.HOTKEY_KEYS) matcher.keys = loadKeys(prefs)
+        val liveSettingChanged = key == AppPrefs.OCR_MODE || key == AppPrefs.LIVE_INTERVAL_SEC
         if (liveSettingChanged && ::session.isInitialized) session.onSettingsChanged()
     }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        prefs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        prefs = container.prefs
         matcher.keys = loadKeys(prefs)
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         if (::session.isInitialized) session.stop()
-        val app = application as ShioriApp
-        ui = OverlayTapUi(this, app, scope)
+        val container = application.container
+        ui = OverlayTapUi(this, container.lookup, container.translation, container.exporter, scope)
         session = OcrSession(
             capture = { CaptureService.instance?.captureFrame() },
-            ocr = app.ocr,
+            ocr = container.ocr,
             ui = ui,
             focusedGame = { tracker.latest.focused },
             scope = scope,
-            mode = { OcrMode.fromPref(prefs.getString(LiveInterval.PREF_MODE, null)) },
+            mode = { OcrMode.fromPref(prefs.getString(AppPrefs.OCR_MODE, null)) },
             intervalMs = {
-                LiveInterval.fromPref(prefs.getInt(LiveInterval.PREF_SECONDS, LiveInterval.DEFAULT)) * 1000L
+                LiveInterval.fromPref(prefs.getInt(AppPrefs.LIVE_INTERVAL_SEC, LiveInterval.DEFAULT)) * 1000L
             },
             sessionActive = { CaptureService.instance?.hasProjection == true },
             region = { pkg -> pkg?.let { loadRegions(prefs, it) } ?: emptyList() },
-            onFrame = { bmp, pkg -> if (prefs.getBoolean(PREF_SAVE_FRAMES, true)) saveFrame(bmp, pkg) },
-            onCaptured = { bmp, pkg -> app.latestFrame = CapturedFrame(bmp, pkg) },
+            onFrame = { bmp, pkg -> if (prefs.getBoolean(AppPrefs.SAVE_FRAMES, true)) saveFrame(bmp, pkg) },
+            onCaptured = { bmp, pkg -> container.captureFrames.latest = CapturedFrame(bmp, pkg) },
             cost = DeviceProbes.costMeter(this),
             onGame = { gate.setGame(it) },
             hidden = { gate.hidden },
@@ -110,7 +111,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         if (recording) {
             val done = recorder.onKey(event.action, event.keyCode)
             if (done != null) {
-                prefs.edit().putString(PREF_KEYS, done.joinToString(",")).apply()
+                prefs.edit().putString(AppPrefs.HOTKEY_KEYS, done.joinToString(",")).apply()
                 matcher.keys = done
                 recording = false
             }
@@ -261,7 +262,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         val dir = File(getExternalFilesDir(null), "frames").apply { mkdirs() }
         val f = File(dir, "frame-${System.currentTimeMillis()}.png")
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        pkg?.let { prefs.edit().putString("last_frame_package", it).apply() }
+        pkg?.let { prefs.edit().putString(AppPrefs.LAST_FRAME_PACKAGE, it).apply() }
         FrameFiles.prune(dir)
         Log.i(TAG, "saved ${f.name} ${bmp.width}x${bmp.height}")
     }
@@ -305,10 +306,6 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     companion object {
         const val TAG = "Shiori"
         const val DEBUG_STOP = "app.shiori.DEBUG_STOP"
-        /** The app's old name, kept so settings saved under it survive. */
-        const val PREFS = "retromine"
-        const val PREF_KEYS = "hotkeyKeys"
-        const val PREF_SAVE_FRAMES = "saveFrames"
 
         @Volatile var instance: HotkeyService? = null
         @Volatile var foregroundPackage: String? = null
@@ -319,12 +316,12 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             }
 
         fun loadKeys(prefs: SharedPreferences): Set<Int> =
-            prefs.getString(PREF_KEYS, null)
+            prefs.getString(AppPrefs.HOTKEY_KEYS, null)
                 ?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.toSet()
                 ?: emptySet()
 
         /** Region pref `region:<package>`: boxes "l,t,r,b" joined by ';' in frame pixels (legacy: one box). */
         fun loadRegions(prefs: SharedPreferences, pkg: String): List<Box> =
-            app.shiori.overlay.parseRegions(prefs.getString("region:$pkg", null))
+            app.shiori.overlay.parseRegions(prefs.getString(AppPrefs.regionKey(pkg), null))
     }
 }

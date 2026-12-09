@@ -27,7 +27,8 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import app.shiori.R
-import app.shiori.ShioriApp
+import app.shiori.container
+import app.shiori.prefs.AppPrefs
 import app.shiori.anki.AnkiTarget
 import app.shiori.anki.CardInput
 import app.shiori.dict.LookupResult
@@ -63,7 +64,7 @@ import java.util.zip.ZipFile
  * translates the sentence the word is in (the unit of translation for running text, see [Sentences]).
  */
 class ReaderActivity : Activity() {
-    private val app get() = application as ShioriApp
+    private val container by lazy { application.container }
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     /** Library writes are serialized so progress saves land in order. */
@@ -91,18 +92,18 @@ class ReaderActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra(EXTRA_BOOK_ID)
-        val found = id?.let { app.library.book(it) }
+        val found = id?.let { container.library.book(it) }
         if (found == null) { finish(); return }
         record = found
         try {
-            zip = ZipFile(app.library.epub(record.id))
+            zip = ZipFile(container.library.epub(record.id))
             book = Epub.read(zip)
         } catch (e: Exception) {
             Log.e(TAG, "cannot open book", e)
             finish()
             return
         }
-        io.execute { app.library.markOpened(record.id) }
+        io.execute { container.library.markOpened(record.id) }
         vertical = readerSettings().let { (it["vertical"] as? JsonPrimitive)?.content != "false" }
 
         pal = palFor(readerSettings()["theme"]?.let { (it as? JsonPrimitive)?.content })
@@ -257,7 +258,7 @@ class ReaderActivity : Activity() {
     private fun js(code: String) = main.post { if (!isDestroyed) web.evaluateJavascript(code, null) }
 
     private fun readerSettings(): JsonObject = try {
-        app.prefs.getString(PREF_SETTINGS, null)?.let { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }
+        container.prefs.getString(AppPrefs.READER_SETTINGS, null)?.let { kotlinx.serialization.json.Json.parseToJsonElement(it) as? JsonObject }
     } catch (e: Exception) { null } ?: JsonObject(emptyMap())
 
     private fun initConfig(): String = buildJsonObject {
@@ -280,7 +281,7 @@ class ReaderActivity : Activity() {
     /** The place auto bookmark would save once the reader stops moving; saved when the reader leaves. */
     private val pending = PendingPlace()
 
-    private fun save(p: ReadingPosition) = io.execute { app.library.savePosition(record.id, p) }
+    private fun save(p: ReadingPosition) = io.execute { container.library.savePosition(record.id, p) }
 
     @Suppress("unused") // Called from JavaScript on a WebView thread.
     private inner class Bridge {
@@ -299,7 +300,7 @@ class ReaderActivity : Activity() {
         @JavascriptInterface fun pending(chapter: Int, offset: Int, fraction: Double) = pending.set(chapter, offset, fraction)
 
         @JavascriptInterface fun saveSettings(json: String) {
-            app.prefs.edit().putString(PREF_SETTINGS, json).apply()
+            container.prefs.edit().putString(AppPrefs.READER_SETTINGS, json).apply()
             vertical = !json.contains("\"vertical\":false")
             val theme = try { ((kotlinx.serialization.json.Json.parseToJsonElement(json) as? JsonObject)?.get("theme") as? JsonPrimitive)?.content } catch (e: Exception) { null }
             main.post { if (!isDestroyed) applyTheme(theme) }
@@ -329,10 +330,10 @@ class ReaderActivity : Activity() {
         closePopup()
         val seq = ++tapSeq
         scope.launch(Dispatchers.Default) {
-            val results = try { app.lookup.at(paragraph, index) } catch (e: Exception) { Log.e(TAG, "lookup failed", e); emptyList() }
+            val results = try { container.lookup.at(paragraph, index) } catch (e: Exception) { Log.e(TAG, "lookup failed", e); emptyList() }
             // Nothing found: say why, once per tap and off the main thread (the dictionary list is a database read).
             val note = if (results.isNotEmpty()) null else {
-                val none = try { app.dictionaryDb.dictionaries().isEmpty() } catch (e: Exception) { false }
+                val none = try { container.dictionaryDb.dictionaries().isEmpty() } catch (e: Exception) { false }
                 if (none) NO_DICTIONARY_MESSAGE else noMatchMessage(paragraph, index)
             }
             main.post {
@@ -424,12 +425,12 @@ class ReaderActivity : Activity() {
     }
 
     private fun translate(p: EntryPopup, sentence: String, context: String) {
-        if (!app.translationSettings.showInPopup || sentence.isEmpty()) return
+        if (!container.translation.settings.showInPopup || sentence.isEmpty()) return
         scope.launch(Dispatchers.IO) {
-            if (!app.canTranslate()) return@launch
+            if (!container.translation.canTranslate()) return@launch
             main.post { if (popup === p) p.setTranslation(LineTranslation.Pending) }
             val shown = try {
-                LineTranslation.Done(app.translateInBook(sentence, context).text)
+                LineTranslation.Done(container.translation.translateInBook(sentence, context).text)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -440,13 +441,13 @@ class ReaderActivity : Activity() {
         }
     }
 
-    private fun target(): AnkiTarget = targetCache ?: app.exporter.target().also { targetCache = it }
+    private fun target(): AnkiTarget = targetCache ?: container.exporter.target().also { targetCache = it }
 
     private fun check(p: EntryPopup, r: LookupResult) {
         scope.launch(Dispatchers.IO) {
             val (state, label) = when (val t = target()) {
                 is AnkiTarget.Unavailable -> AddState.UNAVAILABLE to t.label
-                is AnkiTarget.Ok -> (if (app.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
+                is AnkiTarget.Ok -> (if (container.exporter.isDuplicate(t, r.entry.expression)) AddState.DUPLICATE else AddState.READY) to null
             }
             main.post { if (popup === p && p.current() === r) p.setAddState(state, label) }
         }
@@ -459,7 +460,7 @@ class ReaderActivity : Activity() {
         scope.launch(Dispatchers.IO) {
             val id = when (val t = target()) {
                 is AnkiTarget.Unavailable -> null
-                is AnkiTarget.Ok -> app.exporter.add(t, CardInput(r, sentence, matchStart.coerceAtLeast(0), ""), shot)
+                is AnkiTarget.Ok -> container.exporter.add(t, CardInput(r, sentence, matchStart.coerceAtLeast(0), ""), shot)
             }
             if (id == null) targetCache = null
             shot.recycle()
@@ -507,7 +508,6 @@ class ReaderActivity : Activity() {
     companion object {
         private const val TAG = "ShioriReader"
         const val EXTRA_BOOK_ID = "book_id"
-        const val PREF_SETTINGS = "reader.settings"
         private const val ASSETS_ORIGIN = "https://appassets.shiori"
         private const val BOOK_ORIGIN = "https://book.shiori"
         private const val NOTE_MS = 2000L

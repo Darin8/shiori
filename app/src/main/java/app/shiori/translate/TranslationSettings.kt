@@ -1,6 +1,5 @@
 package app.shiori.translate
 
-import android.content.Context
 import android.content.SharedPreferences
 
 /**
@@ -21,7 +20,7 @@ data class TranslationSettings(
     val serverConfigured: Boolean get() = serverUrl.isNotBlank() && serverModel.isNotBlank()
 
     /** The engines to use: the server when it is set up, otherwise none. */
-    fun engines(context: Context): List<Translator> = buildList {
+    fun engines(): List<Translator> = buildList {
         if (serverConfigured) {
             add(
                 LlmTranslator(
