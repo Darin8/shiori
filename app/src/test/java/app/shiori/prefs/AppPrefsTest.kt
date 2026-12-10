@@ -11,6 +11,7 @@ class AppPrefsTest {
         assertEquals("saveFrames", AppPrefs.SAVE_FRAMES)
         assertEquals("ocrMode", AppPrefs.OCR_MODE)
         assertEquals("liveIntervalSec", AppPrefs.LIVE_INTERVAL_SEC)
+        assertEquals("gameAudio", AppPrefs.GAME_AUDIO)
         assertEquals("last_frame_package", AppPrefs.LAST_FRAME_PACKAGE)
         assertEquals("main.mode", AppPrefs.MAIN_MODE)
         assertEquals("dict.history", AppPrefs.DICT_HISTORY)

@@ -6,6 +6,7 @@ import app.shiori.overlay.AddState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** What the add flow needs from AnkiDroid. Every function blocks (ContentProvider), so [AnkiAddFlow] calls them off the main thread. */
 interface AnkiCardStore {
@@ -39,12 +40,20 @@ class AnkiAddFlow(
         }
     }
 
-    /** Adds [r] with its [sentence] (the match starts at [matchStart]) and an optional [picture]; false on failure. */
-    suspend fun add(r: LookupResult, sentence: String, matchStart: Int, picture: Bitmap?): Boolean = withContext(io) {
+    /**
+     * Adds [r] with its [sentence] (the match starts at [matchStart]), an optional [picture] and the game's voice line
+     * [sentenceAudio]; false on failure. The audio file is deleted once the card is added or has failed.
+     */
+    suspend fun add(
+        r: LookupResult, sentence: String, matchStart: Int, picture: Bitmap?, sentenceAudio: File? = null,
+    ): Boolean = withContext(io) {
         val id = when (val t = target()) {
             is AnkiTarget.Unavailable -> null
-            is AnkiTarget.Ok -> store.add(t, CardInput(r, sentence, matchStart.coerceAtLeast(0), ""), picture)
+            is AnkiTarget.Ok -> store.add(
+                t, CardInput(r, sentence, matchStart.coerceAtLeast(0), "", sentenceAudio = sentenceAudio), picture,
+            )
         }
+        if (id == null) sentenceAudio?.delete()
         if (id == null) invalidate()
         id != null
     }

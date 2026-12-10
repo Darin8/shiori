@@ -65,6 +65,13 @@ class AnkiAddFlowTest {
         assertEquals(null, store.addedWithFrame)
     }
 
+    @Test fun addPassesTheVoiceLineOn() = runTest {
+        val store = FakeStore(ok)
+        val voice = java.io.File("voice.m4a")
+        assertTrue(flow(store).add(result, "s", 0, null, voice))
+        assertEquals(voice, store.added.single().sentenceAudio)
+    }
+
     @Test fun aFailedAddForgetsTheTarget() = runTest {
         val store = FakeStore(ok).apply { addResult = null }
         val f = flow(store)

@@ -46,8 +46,8 @@ class AnkiExporter(private val context: Context, private val audio: WordAudio) :
 
     /**
      * Returns the new note id, or null on failure. Without a [frame] (a word added from the dictionary) there is no
-     * picture. The word's audio is added when a pack is set and has a clip; a clip that can't be stored leaves the card
-     * without audio.
+     * picture. The word's audio is added when a pack is set and has a clip, and the [CardInput.sentenceAudio] file when
+     * given (deleted afterwards); audio that can't be stored leaves the card without it.
      */
     override fun add(t: AnkiTarget.Ok, input: CardInput, frame: Bitmap?): Long? {
         val ankiPackage = packageName() ?: return null
@@ -67,6 +67,10 @@ class AnkiExporter(private val context: Context, private val audio: WordAudio) :
             audio.exportClip(entry.expression, entry.reading, dir)?.let { clip ->
                 temporary += clip
                 addMedia(api, ankiPackage, clip, "audio")?.let { card = card.copy(audioTag = soundTag(it)) }
+            }
+            input.sentenceAudio?.let { voice ->
+                temporary += voice
+                addMedia(api, ankiPackage, voice, "audio")?.let { card = card.copy(sentenceAudioTag = soundTag(it)) }
             }
             val fields = buildFields(card, t.fieldNames)
             val values = t.fieldNames.map { fields[it] ?: "" }.toTypedArray()

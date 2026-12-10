@@ -60,6 +60,7 @@ class PlayActions(
     val onMode: (OcrMode) -> Unit,
     val onInterval: (Int) -> Unit,
     val onFurigana: (Boolean) -> Unit,
+    val onGameAudio: (Boolean) -> Unit,
     val onHotkey: () -> Unit,
     val onAllowAccessibility: () -> Unit,
     val onAddDictionary: () -> Unit,
@@ -181,6 +182,10 @@ private fun PlaySettings(s: SetupUi, actions: PlayActions) {
         SwitchListItem(
             "Furigana over game text", s.furigana, actions.onFurigana, Modifier.fillMaxWidth(),
             supporting = "Show readings above kanji in the game's text.",
+        )
+        SwitchListItem(
+            "Record game audio", s.gameAudio, actions.onGameAudio, Modifier.fillMaxWidth(),
+            supporting = "Keeps the last 30 seconds of game sound to add the voice line to cards",
         )
         ListItem(
             headlineContent = { Text("Hotkey") },

@@ -76,6 +76,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             this, container.lookup, container.translation, AnkiAddFlow(container.exporter), container.wordAudio, scope,
             container.furigana,
             furiganaEnabled = { prefs.getBoolean(AppPrefs.FURIGANA_OVERLAY, false) },
+            voiceLine = { CaptureService.instance?.gameAudio?.voiceLine(File(cacheDir, "share")) },
         )
         session = OcrSession(
             capture = { CaptureService.instance?.captureFrame() },
