@@ -10,11 +10,12 @@ import app.shiori.anki.AnkiAddFlow
 import app.shiori.container
 import app.shiori.dict.ui.DictionaryHost
 import app.shiori.dict.ui.SelectionLookup
+import app.shiori.layout.Sentences
 import app.shiori.ui.SumiTheme
 
 /**
  * Offered in the text-selection toolbar of other apps (PROCESS_TEXT): looks the selected text up in a card over that
- * app. It only reads the selection; it never returns text.
+ * app. It only reads the selection; it never returns text. A card's sentence is the one around the word.
  */
 class SelectionLookupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,7 +42,12 @@ class SelectionLookupActivity : ComponentActivity() {
             loadHistory = { emptyList() },
             saveHistory = {},
             ankiState = anki::state,
-            ankiAdd = { r -> anki.add(r, text, text.indexOf(r.matched).coerceAtLeast(0), null) },
+            ankiAdd = { r ->
+                val at = text.indexOf(r.matched).coerceAtLeast(0)
+                val range = Sentences.rangeAround(text, at)
+                if (range.isEmpty()) anki.add(r, text, at, null)
+                else anki.add(r, text.substring(range.first, range.last + 1), at - range.first, null)
+            },
             onAddDictionary = ::openDictionarySettings,
         )
         setContent { SumiTheme { SelectionLookup(host, text, onDismiss = ::finish) } }
