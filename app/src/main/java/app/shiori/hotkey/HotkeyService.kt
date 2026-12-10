@@ -73,7 +73,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         if (::session.isInitialized) session.stop()
         val container = application.container
         ui = OverlayTapUi(
-            this, container.lookup, container.translation, AnkiAddFlow(container.exporter), scope,
+            this, container.lookup, container.translation, AnkiAddFlow(container.exporter), container.wordAudio, scope,
             container.furigana,
             furiganaEnabled = { prefs.getBoolean(AppPrefs.FURIGANA_OVERLAY, false) },
         )

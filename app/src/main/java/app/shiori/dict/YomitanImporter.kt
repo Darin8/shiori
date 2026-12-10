@@ -1,6 +1,7 @@
 package app.shiori.dict
 
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteStatement
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
@@ -50,6 +51,7 @@ fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
                 deleteGlossIndexRows(sqlite, title)
                 sqlite.execSQL("DELETE FROM terms WHERE dictionary = ?", arrayOf(title))
                 sqlite.execSQL("DELETE FROM meta WHERE dictionary = ?", arrayOf(title))
+                sqlite.execSQL("DELETE FROM pitch WHERE dictionary = ?", arrayOf(title))
                 sqlite.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
                 sqlite.execSQL("DELETE FROM tags WHERE dictionary = ?", arrayOf(title))
                 for (name in banks) {
@@ -138,12 +140,20 @@ private fun insertMeta(sqlite: SQLiteDatabase, rows: Sequence<JsonElement>, dict
     val st = sqlite.compileStatement(
         "INSERT INTO meta(expression, reading, mode, value, display, dictionary) VALUES(?,?,?,?,?,?)"
     )
+    val pitchStatement = sqlite.compileStatement("INSERT INTO pitch(expression, reading, position, dictionary) VALUES(?,?,?,?)")
     try {
         for (row in rows) {
             val r = row as? JsonArray ?: continue
             if (r.size < 3) continue
             val expression = r[0].str() ?: continue
-            if (r[1].str() != "freq") continue
+            when (r[1].str()) {
+                "freq" -> Unit
+                "pitch" -> {
+                    insertPitches(pitchStatement, expression, r[2], dictionary)
+                    continue
+                }
+                else -> continue
+            }
             var reading: String? = null
             var freq: JsonElement = r[2]
             val obj = freq as? JsonObject
@@ -171,5 +181,22 @@ private fun insertMeta(sqlite: SQLiteDatabase, rows: Sequence<JsonElement>, dict
         }
     } finally {
         st.close()
+        pitchStatement.close()
+    }
+}
+
+/** `{reading, pitches: [{position, …}]}`; a pattern whose position is not a number (Yomitan's H/L strings) is skipped. */
+private fun insertPitches(st: SQLiteStatement, expression: String, data: JsonElement, dictionary: String) {
+    val obj = data as? JsonObject ?: return
+    val reading = obj["reading"]?.str() ?: return
+    val pitches = obj["pitches"] as? JsonArray ?: return
+    for (pitch in pitches) {
+        val position = (pitch as? JsonObject)?.get("position")?.num() ?: continue
+        st.clearBindings()
+        st.bindString(1, expression)
+        st.bindString(2, toHiragana(reading))
+        st.bindLong(3, position.toLong())
+        st.bindString(4, dictionary)
+        st.executeInsert()
     }
 }

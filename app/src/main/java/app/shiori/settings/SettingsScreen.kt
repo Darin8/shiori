@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.shiori.audio.WordAudio
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.anki.DECK_NAME
 import app.shiori.anki.MODEL_NAME
@@ -64,6 +65,7 @@ enum class SettingsPage(val title: String, @DrawableRes val icon: Int) {
 class SettingsHost(
     val dictionaries: DictionaryRepository,
     val downloads: DictionaryDownloads,
+    val audio: WordAudio,
     val dictReload: Int,
     val onDictChanged: () -> Unit,
     val onAnki: () -> Unit,
@@ -153,7 +155,7 @@ private fun summary(p: SettingsPage, s: SetupUi, dictCount: Int, version: String
 @Composable
 private fun PageContent(page: SettingsPage, s: SetupUi, host: SettingsHost, modifier: Modifier) {
     when (page) {
-        SettingsPage.Dictionaries -> DictionaryPage(host.dictionaries, host.downloads, modifier, host.dictReload, host.onDictChanged)
+        SettingsPage.Dictionaries -> DictionaryPage(host.dictionaries, host.downloads, host.audio, modifier, host.dictReload, host.onDictChanged)
         SettingsPage.Anki -> AnkiPage(s, host.onAnki, modifier)
         SettingsPage.Translation -> TranslationPage(s.translation, host.translate, host.saveTranslation, modifier)
         SettingsPage.GameCapture -> TextPage(modifier) {

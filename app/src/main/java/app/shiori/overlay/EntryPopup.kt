@@ -11,8 +11,11 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import app.shiori.audio.WordAudio
 import app.shiori.dict.LookupResult
 import app.shiori.dict.TermEntry
+import app.shiori.dict.distinctPositions
 import app.shiori.dict.groupFrequencies
 import app.shiori.dict.isFormsRow
 import app.shiori.dict.senseNumber
@@ -20,6 +23,11 @@ import app.shiori.ui.Sumi
 import app.shiori.ui.SumiPalette
 import app.shiori.ui.dpFloor
 import kotlin.math.log10
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A popup root whose total height can be capped so its content scrolls. */
 interface HeightLimited { fun limitHeight(px: Int?) }
@@ -60,6 +68,9 @@ class EntryPopup(
     widthOverridePx: Int? = null,
     /** How much of the screen height the card may take before its glossary scrolls. */
     private val maxHeightFraction: Float = 0.55f,
+    /** Word audio and the scope its lookups and playback run in; without them the card has no play button. */
+    private val audio: WordAudio? = null,
+    private val audioScope: CoroutineScope? = null,
 ) {
     var onIndexChanged: ((LookupResult) -> Unit)? = null
     var onClose: (() -> Unit)? = null
@@ -81,6 +92,7 @@ class EntryPopup(
 
     private val headword = RubyView(context).apply { setTypeface(semibold) }
     private val meta = ChipFlow(context, dp(10), dp(2)).apply { clipChildren = false }
+    private val pitchRow = ChipFlow(context, dp(14), dp(2)).apply { visibility = View.GONE }
     private val status = text(11f, pal.onSurfaceVariant)
     private val glossary = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val translationRule = View(context).apply { setBackgroundColor(pal.outlineVariant); visibility = View.GONE }
@@ -99,6 +111,11 @@ class EntryPopup(
         addView(counter, LinearLayout.LayoutParams(-2, -2))
         addView(next, LinearLayout.LayoutParams(dp(40), dp(40)))
     }
+    private val playButton = stepButton("▶") { playAudio() }.apply {
+        visibility = View.GONE
+        contentDescription = "Play pronunciation"
+    }
+    private var audioCheck: Job? = null
     private val addButton = text(14f, pal.onPrimary).apply {
         Sumi.styleButton(this, pal, Sumi.Style.FILLED, padDp = 16)
         setOnClickListener { press() }
@@ -155,7 +172,8 @@ class EntryPopup(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
             addView(headword, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(2) })
-            addView(addButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(12) })
+            addView(playButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
+            addView(addButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
         }
         val maxCardDefault = (metrics.heightPixels * maxHeightFraction).toInt()
         val card = object : LinearLayout(context) {
@@ -195,6 +213,7 @@ class EntryPopup(
             clipChildren = false // the pager's inset pill is nudged left so its glyphs line up with the headword
             clipToPadding = false
             addView(head)
+            addView(pitchRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             addView(meta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
             addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(2) })
             addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
@@ -273,6 +292,9 @@ class EntryPopup(
 
         headword.set(furiganaSegments(e.expression, e.reading), 22f * metrics.scaledDensity, pal.onSurface, pal.onSurfaceVariant)
 
+        bindPitch(r)
+        bindAudio(e)
+
         meta.removeAllViews()
         // Pager first (left), then one badge per frequency dictionary: label and value(s), no bar.
         if (results.size > 1) meta.addView(stepper)
@@ -312,6 +334,38 @@ class EntryPopup(
         scroll.scrollTo(0, 0)
         counter.text = "${index + 1}/${results.size}"
         bindAdd()
+    }
+
+    /** One notation per distinct pitch pattern, under the headword. */
+    private fun bindPitch(r: LookupResult) {
+        pitchRow.removeAllViews()
+        val reading = r.entry.reading
+        for (position in distinctPositions(r.pitches)) {
+            pitchRow.addView(PitchView(context, reading, position, pal.onSurface, pal.onSurfaceVariant, regular, 15f * metrics.scaledDensity))
+        }
+        pitchRow.visibility = if (pitchRow.childCount == 0) View.GONE else View.VISIBLE
+    }
+
+    /** Shows the play button only once the pack is known to have a clip for this word. */
+    private fun bindAudio(e: TermEntry) {
+        audioCheck?.cancel()
+        playButton.visibility = View.GONE
+        val player = audio ?: return
+        val scope = audioScope ?: return
+        audioCheck = scope.launch {
+            val found = player.hasClip(e.expression, e.reading)
+            withContext(Dispatchers.Main) { if (found) playButton.visibility = View.VISIBLE }
+        }
+    }
+
+    private fun playAudio() {
+        val player = audio ?: return
+        val e = current().entry
+        audioScope?.launch {
+            if (!player.play(e.expression, e.reading)) {
+                withContext(Dispatchers.Main) { Toast.makeText(context, "Couldn't play the pronunciation", Toast.LENGTH_SHORT).show() }
+            }
+        }
     }
 
     private fun appendTags(sb: SpannableStringBuilder, tags: List<String>) {

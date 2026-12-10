@@ -80,7 +80,7 @@ class CardBuilderTest {
         )) assertSame(name, ref.fields.getValue(name), fields.getValue(name))
         assertEquals("<img src=\"$picture\">", fields["Picture"])
         assertEquals("", fields["SentenceAudio"])
-        // The PC card's WordAudio is a Yomitan-downloaded mp3; Shiori has no audio source, so it stays empty.
+        // The PC card's WordAudio is a Yomitan-downloaded mp3; without an audio tag it stays empty.
         assertEquals("", fields["WordAudio"])
         // Everything else the PC left empty (pitch accent fields, flags, hints...).
         for ((name, expected) in ref.fields) {
@@ -106,6 +106,20 @@ class CardBuilderTest {
         val result = lookup.at("恐怖", 0).first()
         val fields = buildFields(CardInput(result, "a<b>&恐怖\"c", 5, "p.jpg"), listOf("Sentence"))
         assertEquals("a&lt;b&gt;&amp;<b>恐怖</b>\"c", fields["Sentence"])
+    }
+
+    @Test fun `audio tag and pitch positions fill their fields`() {
+        val base = lookup.at("恐怖", 0).first()
+        val names = listOf("WordAudio", "PAPositions")
+        assertEquals(listOf("", ""), buildFields(CardInput(base, "恐怖", 0, ""), names).values.toList())
+
+        val one = base.copy(pitches = listOf(app.shiori.dict.PitchAccent("K", 2)))
+        val card = buildFields(CardInput(one, "恐怖", 0, "", "[sound:a.mp3]"), names)
+        assertEquals("[sound:a.mp3]", card["WordAudio"])
+        assertEquals("[2]", card["PAPositions"])
+
+        val several = base.copy(pitches = listOf(app.shiori.dict.PitchAccent("K", 0), app.shiori.dict.PitchAccent("L", 2), app.shiori.dict.PitchAccent("L", 0)))
+        assertEquals("<ol><li>[0]</li><li>[2]</li></ol>", buildFields(CardInput(several, "恐怖", 0, ""), names)["PAPositions"])
     }
 
     @Test fun `furigana plain matches Yomitan`() {

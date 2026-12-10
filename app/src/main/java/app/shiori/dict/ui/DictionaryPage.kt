@@ -1,5 +1,7 @@
 package app.shiori.dict.ui
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +52,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.shiori.R
+import app.shiori.audio.PackState
+import app.shiori.audio.WordAudio
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.dict.DownloadState
 import app.shiori.dict.RecommendedDictionary
@@ -70,6 +74,7 @@ import kotlinx.coroutines.launch
 fun DictionaryPage(
     dictionaries: DictionaryRepository,
     downloads: DictionaryDownloads,
+    audio: WordAudio,
     modifier: Modifier = Modifier,
     reloadKey: Any? = null,
     onChanged: () -> Unit = {},
@@ -108,12 +113,22 @@ fun DictionaryPage(
         if (uri != null) run { dictionaries.import { context.contentResolver.openInputStream(uri) } }
     }
 
+    val audioPicker = rememberLauncherForActivityResult(OpenPersistableDocument()) { uri: Uri? ->
+        if (uri != null) scope.launch {
+            audio.choose(uri)?.let { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(it) }
+        }
+    }
+    val audioState by audio.state.collectAsState()
+
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = margin, end = margin, top = 8.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item(key = "word-audio") {
+                WordAudioRow(audioState, onChoose = { audioPicker.launch(arrayOf("*/*")) }, onRemove = { scope.launch { audio.clear() } })
+            }
             if (loaded && infos.isEmpty() && !busy) {
                 item {
                     Text(
@@ -177,6 +192,38 @@ fun DictionaryPage(
             },
         )
     }
+}
+
+/** Same picker as a dictionary file, but the grant has to outlive the session: the pack is opened in place from now on. */
+private class OpenPersistableDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+}
+
+@Composable
+private fun WordAudioRow(state: PackState, onChoose: () -> Unit, onRemove: () -> Unit) {
+    ListItem(
+        headlineContent = { Text("Word audio") },
+        supportingContent = {
+            when (state) {
+                PackState.Unset -> Text("Local audio pack (android.db) for pronunciations")
+                is PackState.Ready -> Text(state.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                is PackState.Unreadable -> Text(
+                    "${state.name}: ${state.message}", color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (state != PackState.Unset) TextButton(onClick = onRemove, modifier = Modifier.focusRing(CircleShape)) { Text("Remove") }
+                FilledTonalButton(onClick = onChoose, modifier = Modifier.focusRing(CircleShape)) {
+                    Text(if (state == PackState.Unset) "Choose file" else "Change")
+                }
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.clip(MaterialTheme.shapes.medium),
+    )
 }
 
 @Composable

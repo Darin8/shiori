@@ -1,5 +1,6 @@
 package app.shiori.dict.ui
 
+import app.shiori.audio.WordAudio
 import app.shiori.dict.HitSummary
 import app.shiori.dict.LookupResult
 import app.shiori.dict.SearchHit
@@ -19,5 +20,6 @@ class DictionaryHost(
     val saveHistory: (List<String>) -> Unit,
     val ankiState: suspend (LookupResult) -> Pair<AddState, String?>,
     val ankiAdd: suspend (LookupResult) -> Boolean,
+    val audio: WordAudio,
     val onAddDictionary: () -> Unit,
 )

@@ -2,6 +2,8 @@ package app.shiori.anki
 
 import app.shiori.dict.Frequency
 import app.shiori.dict.LookupResult
+import app.shiori.dict.PitchAccent
+import app.shiori.dict.distinctPositions
 import app.shiori.dict.TermEntry
 
 data class CardInput(
@@ -11,6 +13,8 @@ data class CardInput(
     /** Index in [line] where the matched text starts. */
     val matchStart: Int,
     val pictureFileName: String,
+    /** The `[sound:…]` tag of the word's clip once AnkiDroid has stored it; empty when the card has no audio. */
+    val audioTag: String = "",
 )
 
 /**
@@ -18,8 +22,8 @@ data class CardInput(
  * handlebars ported at its default options (v1.0.10). Mapping: Key/Word {expression}, WordReading {furigana-plain},
  * PrimaryDefinition {jpmn-primary-definition}, Sentence {cloze-prefix}<b>{cloze-body}</b>{cloze-suffix},
  * WordReadingHiragana {jpmn-word-reading-hiragana}, FrequenciesStylized {jpmn-frequencies}, FrequencySort
- * {jpmn-frequency-sort}, PASilence a literal. Audio and pitch accent stay empty; every name in [fieldNames]
- * is present in the result.
+ * {jpmn-frequency-sort}, PASilence a literal, WordAudio {audio}, PAPositions {pitch-accent-positions}, (jp-mining-note has no field for
+ * {pitch-accent-categories}). Names missing from the note type are ignored; every name in [fieldNames] is present in the result.
  *
  * Sentence HTML-escapes the cloze parts (Yomitan inserts raw text) because OCR text can contain a stray '<'.
  */
@@ -41,6 +45,8 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         "Sentence" to sentence,
         "Picture" to if (input.pictureFileName.isEmpty()) "" else "<img src=\"${input.pictureFileName}\">",
         "PASilence" to "[sound:_silence.wav]",
+        "WordAudio" to input.audioTag,
+        "PAPositions" to JpmnTemplates.pitchPositions(input.result.pitches),
         "WordReadingHiragana" to JpmnTemplates.wordReadingHiragana(entry),
         "FrequenciesStylized" to JpmnTemplates.frequencies(input.result.frequencies),
         "FrequencySort" to JpmnTemplates.frequencySort(entry.dictionary, input.result.frequencies),
@@ -128,6 +134,16 @@ internal object JpmnTemplates {
     fun wordReadingHiragana(entry: TermEntry): String {
         val reading = entry.reading.ifEmpty { entry.expression }
         return convertKatakanaToHiragana(reading, keepProlongedSoundMarks = false)
+    }
+
+    /** Yomitan's `pitch-accent-positions`: "[2]", or an `<ol>` of them when a word has several patterns. */
+    fun pitchPositions(pitches: List<PitchAccent>): String {
+        val positions = distinctPositions(pitches)
+        return when (positions.size) {
+            0 -> ""
+            1 -> "[${positions[0]}]"
+            else -> positions.joinToString("", "<ol>", "</ol>") { "<li>[$it]</li>" }
+        }
     }
 
     fun frequencies(frequencies: List<Frequency>): String = frequencies.joinToString("") { f ->

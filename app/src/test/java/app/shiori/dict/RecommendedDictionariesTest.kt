@@ -9,7 +9,7 @@ class RecommendedDictionariesTest {
     private fun rec(identity: String) = RECOMMENDED_DICTIONARIES.first { it.identity == identity }
 
     @Test fun `order and identities`() {
-        assertEquals(listOf("Jitendex.org", "JMdict", "JMnedict", "Jiten"), RECOMMENDED_DICTIONARIES.map { it.identity })
+        assertEquals(listOf("Jitendex.org", "JMdict", "JMnedict", "Jiten", "Kanjium Pitch Accents"), RECOMMENDED_DICTIONARIES.map { it.identity })
     }
 
     @Test fun `dated titles match their dictionary`() {
@@ -37,12 +37,12 @@ class RecommendedDictionariesTest {
     }
 
     @Test fun `installed ones drop out of the list`() {
-        assertEquals(4, notInstalled(emptyList()).size)
+        assertEquals(5, notInstalled(emptyList()).size)
         assertEquals(
-            listOf("JMnedict", "Jiten"),
+            listOf("JMnedict", "Jiten", "Kanjium Pitch Accents"),
             notInstalled(listOf("Jitendex.org [2026-10-03]", "JMdict [2026-12-01]")).map { it.identity },
         )
-        assertTrue(notInstalled(listOf("Jitendex.org", "JMdict", "JMnedict", "Jiten")).isEmpty())
+        assertTrue(notInstalled(listOf("Jitendex.org", "JMdict", "JMnedict", "Jiten", "Kanjium Pitch Accents")).isEmpty())
     }
 
     @Test fun `progress formatting`() {

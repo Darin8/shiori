@@ -48,6 +48,7 @@ class SelectionLookupActivity : ComponentActivity() {
                 if (range.isEmpty()) anki.add(r, text, at, null)
                 else anki.add(r, text.substring(range.first, range.last + 1), at - range.first, null)
             },
+            audio = container.wordAudio,
             onAddDictionary = ::openDictionarySettings,
         )
         setContent { SumiTheme { SelectionLookup(host, text, onDismiss = ::finish) } }

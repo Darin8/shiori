@@ -427,8 +427,9 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
      */
     fun entryResults(expression: String, reading: String, inflection: List<String> = emptyList()): List<LookupResult> {
         val freqs = dict.frequencies(expression, reading)
+        val pitches = dict.pitches(expression, reading)
         return senseGroups(expression, reading).map { senses ->
-            LookupResult(senses.firstOrNull { !it.isFormsRow } ?: senses.first(), expression, inflection, freqs, senses)
+            LookupResult(senses.firstOrNull { !it.isFormsRow } ?: senses.first(), expression, inflection, freqs, senses, pitches)
         }
     }
 

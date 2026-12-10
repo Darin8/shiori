@@ -86,6 +86,45 @@ class YomitanImporterTest {
         assertEquals(listOf("MiniFreq", "MiniJitendex"), db.dictionaries())
     }
 
+    private fun pitchZip(title: String, bank: String): java.io.ByteArrayInputStream {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bytes).use { z ->
+            fun put(name: String, text: String) { z.putNextEntry(java.util.zip.ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry() }
+            put("index.json", """{"title":"$title","format":3,"revision":"p"}""")
+            put("term_meta_bank_1.json", bank)
+        }
+        return java.io.ByteArrayInputStream(bytes.toByteArray())
+    }
+
+    @Test fun `pitch entries are stored by expression and hiragana reading`() {
+        importYomitanZip(
+            pitchZip(
+                "MiniPitch",
+                """[["橋","pitch",{"reading":"はし","pitches":[{"position":2}]}],""" +
+                    """["橋","pitch",{"reading":"ハシ","pitches":[{"position":2},{"position":0,"nasal":[1]}]}],""" +
+                    """["箸","pitch",{"reading":"はし","pitches":[{"position":"LH"}]}],""" +
+                    """["橋","freq",5]]""",
+            ),
+            db,
+        )
+        assertEquals(listOf(PitchAccent("MiniPitch", 2), PitchAccent("MiniPitch", 2), PitchAccent("MiniPitch", 0)), db.pitches("橋", "はし"))
+        assertEquals(db.pitches("橋", "はし"), db.pitches("橋", "ハシ"))
+        assertTrue(db.pitches("箸", "はし").isEmpty())
+        assertEquals(listOf(Frequency("MiniPitch", 5, "5")), db.frequencies("橋", "はし"))
+    }
+
+    @Test fun `re-import and delete replace pitch rows`() {
+        val bank = """[["橋","pitch",{"reading":"はし","pitches":[{"position":2}]}]]"""
+        importYomitanZip(pitchZip("MiniPitch", bank), db)
+        importYomitanZip(pitchZip("MiniPitch", bank), db)
+        assertEquals(1, db.pitches("橋", "はし").size)
+        db.setEnabled("MiniPitch", false)
+        assertTrue(db.pitches("橋", "はし").isEmpty())
+        db.delete("MiniPitch")
+        db.setEnabled("MiniPitch", true)
+        assertTrue(db.pitches("橋", "はし").isEmpty())
+    }
+
     private fun brokenZip(title: String): java.io.ByteArrayInputStream {
         val bytes = java.io.ByteArrayOutputStream()
         java.util.zip.ZipOutputStream(bytes).use { z ->
