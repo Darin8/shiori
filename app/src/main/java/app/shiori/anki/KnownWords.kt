@@ -102,7 +102,7 @@ data class KnownWordsStatus(
 
 /**
  * The words the user already knows, taken from the Anki decks they picked. [words] holds them folded for matching
- * (see [foldKana]); use [isKnown] or [isKnownWord] to ask about a dictionary entry. The set is read from [file] by
+ * (see [toHiragana]); use [isKnown] or [isKnownWord] to ask about a dictionary entry. The set is read from [file] by
  * [start] and re-read from AnkiDroid when it is older than [STALE_AFTER_MILLIS] or when [refresh] is called.
  */
 class KnownWords(
@@ -202,7 +202,7 @@ class KnownWords(
                 for (note in source.notes(deck)) {
                     val index = wordFieldIndex(note.fieldNames, settings.field) ?: continue
                     val word = cleanNoteWord(note.values.getOrNull(index).orEmpty())
-                    if (word.isNotEmpty()) words += foldKana(word)
+                    if (word.isNotEmpty()) words += toHiragana(word)
                 }
             }
             val now = clock()
@@ -251,12 +251,9 @@ fun cleanNoteWord(raw: String): String {
 /** The Anki search that matches the notes of [deck] and its subdecks. */
 fun deckSearch(deck: String): String = "deck:\"" + deck.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-/** Katakana to hiragana, so ネコ and ねこ match. */
-fun foldKana(word: String): String = toHiragana(word)
-
-/** Whether [expression] is in [known], or, for a kana-only entry, its [reading]. [known] holds words folded by [foldKana]. */
+/** Whether [expression] is in [known], or, for a kana-only entry, its [reading]. [known] holds words folded by [toHiragana]. */
 fun isKnownWord(known: Set<String>, expression: String, reading: String): Boolean {
     if (known.isEmpty()) return false
-    if (foldKana(expression) in known) return true
-    return expression.isNotEmpty() && expression.all(::isKanaChar) && foldKana(reading) in known
+    if (toHiragana(expression) in known) return true
+    return expression.isNotEmpty() && expression.all(::isKanaChar) && toHiragana(reading) in known
 }

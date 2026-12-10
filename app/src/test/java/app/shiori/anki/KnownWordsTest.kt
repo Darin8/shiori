@@ -1,5 +1,7 @@
 package app.shiori.anki
 
+import app.shiori.dict.toHiragana
+
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -67,7 +69,7 @@ class KnownWordsTest {
     }
 
     @Test fun katakanaAndHiraganaMatchAndKanaEntriesMatchByReading() {
-        val set = setOf(foldKana("ネコ"), foldKana("食べる"))
+        val set = setOf(toHiragana("ネコ"), toHiragana("食べる"))
         assertTrue(isKnownWord(set, "ねこ", "ねこ"))
         assertTrue(isKnownWord(set, "ネコ", "ネコ"))
         assertTrue(isKnownWord(set, "食べる", "たべる"))

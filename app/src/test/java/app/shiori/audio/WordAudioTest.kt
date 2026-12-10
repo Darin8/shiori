@@ -56,10 +56,15 @@ class AudioClipChoiceTest {
         assertEquals("bridge.mp3", findClip(pack, "橋", "はし")?.file)
     }
 
-    @Test fun `reading-only match is the fallback`() {
+    @Test fun `a kana word falls back to a reading-only match`() {
         val pack = FakePack(byReading = mapOf("はし" to listOf(AudioClip("nhk16", "chopsticks.mp3"))))
-        assertEquals("chopsticks.mp3", findClip(pack, "端", "はし")?.file)
-        assertNull(findClip(pack, "端", "はた"))
+        assertEquals("chopsticks.mp3", findClip(pack, "はし", "はし")?.file)
+        assertNull(findClip(pack, "はた", "はた"))
+    }
+
+    @Test fun `a kanji word never takes a homophone's clip`() {
+        val pack = FakePack(byReading = mapOf("はし" to listOf(AudioClip("nhk16", "chopsticks.mp3"))))
+        assertNull(findClip(pack, "端", "はし"))
     }
 }
 

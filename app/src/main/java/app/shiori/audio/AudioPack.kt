@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import app.shiori.dict.toHiragana
 import app.shiori.dict.toKatakana
+import app.shiori.layout.isKanaChar
 import java.io.Closeable
 import java.io.IOException
 
@@ -33,11 +34,12 @@ interface AudioPack : Closeable {
 }
 
 /**
- * Best clip for a word: a match on headword and reading, else any clip with that reading (a word missing from the
- * pack still often shares its reading with one in it).
+ * Best clip for a word: a match on headword and reading, else, for a word written in kana only, any clip with that
+ * reading. A kanji word never falls back to its reading: homophones differ in pitch (箸 and 橋 are both はし).
  */
 fun findClip(pack: AudioPack, expression: String, reading: String): AudioClip? =
-    chooseClip(pack.clipsFor(expression, reading)) ?: chooseClip(pack.clipsReadAs(reading))
+    chooseClip(pack.clipsFor(expression, reading))
+        ?: if (expression.all { isKanaChar(it) }) chooseClip(pack.clipsReadAs(reading)) else null
 
 /**
  * Reads the pack in place through the file descriptor the system picker granted, so a multi-gigabyte file is never copied.
