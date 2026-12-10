@@ -78,10 +78,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private const val PAGE = 50
+internal const val PAGE = 50
 private const val HISTORY_MAX = 20
 
-private val OpenEntrySaver = listSaver<OpenEntry?, String>(
+internal val OpenEntrySaver = listSaver<OpenEntry?, String>(
     save = { if (it == null) emptyList() else listOf(it.expression, it.reading) },
     restore = { if (it.size == 2) OpenEntry(it[0], it[1]) else null },
 )
@@ -271,7 +271,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit, onSearch: () 
 }
 
 @Composable
-private fun NoDictionary(onAdd: () -> Unit) {
+internal fun NoDictionary(onAdd: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(screenMargin()),
         verticalArrangement = Arrangement.Center,
@@ -328,7 +328,7 @@ private fun HistoryPane(
 }
 
 @Composable
-private fun ResultsPane(
+internal fun ResultsPane(
     hits: List<SearchHit>?,
     hitsFor: String,
     query: String,
