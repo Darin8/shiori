@@ -429,7 +429,7 @@
   for (const ev of ['touchend', 'touchcancel']) window.addEventListener(ev, () => { touchDown = false; released(); }, { passive: true, capture: true });
   for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, (e) => { if (e.pointerType !== 'touch') { pointerHeld = false; released(); } }, { passive: true, capture: true });
   window.addEventListener('blur', () => { touchDown = false; pointerHeld = false; });
-  // Images and fonts that finish loading after the first layout move the text; until the reader moves, hold the restored place.
+  // Images and fonts that finish loading after the first layout, and resizes, move the text; until the reader moves, hold the restored place.
   let anchorTimer = 0;
   function holdAnchor() {
     queueMarker();
@@ -480,7 +480,7 @@
 
   /**
    * Client rect of the first drawn character at or after [offset] in chapter [i] (skips collapsed whitespace), else of
-   * the last one before it (an offset at the chapter's end), or null.
+   * the last one before it (an offset at the chapter's end or before a long undrawn run), or null.
    */
   function bookmarkRect(i, offset) {
     const c = state.chapters[i];
@@ -491,12 +491,13 @@
       const o = c.offs.get(n);
       if (offset >= o + n.data.length) continue;
       for (let k = Math.max(0, offset - o); k < n.data.length && left-- > 0; k++) { const r = drawn(n, k); if (r) return r; }
-      if (left <= 0) return null;
+      if (left <= 0) break;
     }
     left = 200;
     for (let j = c.nodes.length - 1; j >= 0 && left > 0; j--) {
-      const n = c.nodes[j];
-      for (let k = n.data.length - 1; k >= 0 && left-- > 0; k--) { const r = drawn(n, k); if (r) return r; }
+      const n = c.nodes[j], o = c.offs.get(n);
+      if (o >= offset) continue;
+      for (let k = Math.min(n.data.length, offset - o) - 1; k >= 0 && left-- > 0; k--) { const r = drawn(n, k); if (r) return r; }
     }
     return null;
   }
@@ -520,7 +521,7 @@
     marker.style.top = Math.round(y - vp.top + viewport.scrollTop) + 'px';
     marker.classList.remove('hidden');
   }
-  window.addEventListener('resize', queueMarker);
+  window.addEventListener('resize', holdAnchor);
 
   function charRect(node, offset) {
     if (offset < 0 || offset >= node.data.length) return null;

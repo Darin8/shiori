@@ -985,7 +985,7 @@ async function autoStopTests(browser, label, size) {
     // Positions saved at the start of a text node or on whitespace between paragraphs have no box of their own.
     const edges = await fresh.evaluate(() => {
       const c = window.Reader._state.chapters[2];
-      const starts = c.nodes.map((n) => c.offs.get(n)).filter((o) => o > 300);
+      const starts = c.nodes.filter((n) => n.data.trim()).map((n) => c.offs.get(n)).filter((o) => o > 300);
       const blank = c.nodes.find((n) => c.offs.get(n) > 300 && !n.data.trim());
       return { start: starts[0], blank: blank ? c.offs.get(blank) : null };
     });
