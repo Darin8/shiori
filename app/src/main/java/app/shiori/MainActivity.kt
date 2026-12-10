@@ -26,6 +26,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -116,6 +117,8 @@ class MainActivity : ComponentActivity() {
     /** Set when the Dictionary tab is opened from the navigation: its search field takes focus once. */
     private var dictFocus by mutableStateOf(false)
     private var shelfReload by mutableIntStateOf(0)
+    /** A Settings page another component asked for; the screen takes it once. */
+    private var requestedSettingsPage by mutableStateOf<SettingsPage?>(null)
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> runOnUiThread { refresh() } }
 
@@ -153,6 +156,11 @@ class MainActivity : ComponentActivity() {
 
     /** Asking for screen capture, or tapping the session notification, opens Play. */
     private fun handleIntent(intent: Intent) {
+        if (intent.getBooleanExtra(EXTRA_OPEN_DICTIONARIES, false)) {
+            intent.removeExtra(EXTRA_OPEN_DICTIONARIES)
+            requestedSettingsPage = SettingsPage.Dictionaries
+            select(Dest.Settings)
+        }
         if (intent.getBooleanExtra(EXTRA_REQUEST_CONSENT, false) || intent.getBooleanExtra(EXTRA_OPEN_PLAY, false)) {
             intent.removeExtra(EXTRA_OPEN_PLAY)
             select(Dest.Play)
@@ -269,6 +277,12 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Root(s: SetupUi) {
         var settingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+        LaunchedEffect(requestedSettingsPage) {
+            requestedSettingsPage?.let {
+                settingsPage = it
+                requestedSettingsPage = null
+            }
+        }
         val wide = windowWidthDp() >= WindowBreakpoints.COMPACT_MAX
         // The bar or rail covers its own edge; screens inset for the rest.
         val insets = WindowInsets.safeDrawing.only(
@@ -374,6 +388,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
         /** Set by the session notification: open on Play. */
         const val EXTRA_OPEN_PLAY = "open_play"
+        /** Set by the lookup over other apps: open Settings › Dictionaries. */
+        const val EXTRA_OPEN_DICTIONARIES = "open_dictionaries"
     }
 }
 

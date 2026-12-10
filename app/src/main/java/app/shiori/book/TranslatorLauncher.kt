@@ -44,6 +44,7 @@ fun openTranslator(context: Context, text: String): TranslatorLaunch {
     val handlers = context.packageManager
         .queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
         .mapNotNull { r -> r.activityInfo?.let { TextHandler(it.packageName, it.name) } }
+        .filter { it.packageName != context.packageName }
     if (handlers.isEmpty()) return TranslatorLaunch.NoTranslator
     val choice = chooseTranslator(handlers)
     return try {
