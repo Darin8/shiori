@@ -46,6 +46,17 @@ val RECOMMENDED_DICTIONARIES = listOf(
         "https://github.com/toasted-nutbread/yomichan-pitch-accent-dictionary/releases/download/1.0.0/kanjium_pitch_accents.zip",
         "Kanjium Pitch Accents", 1, "Data from the Kanjium database, Uros Ozvatic",
     ),
+    RecommendedDictionary(
+        "KANJIDIC (English)", "Kanji meanings, readings, stroke counts and school grades, shown on the entry page.",
+        "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/KANJIDIC_english.zip",
+        "KANJIDIC", 1, "EDRDG licence (CC BY-SA 4.0)",
+    ),
+    // KanjiVG has no stable "latest" asset: its file names carry the release date, so this URL names a release.
+    RecommendedDictionary(
+        "KanjiVG stroke order", "Stroke order diagrams for the kanji on the entry page. Stroke order: KanjiVG, CC BY-SA 3.0.",
+        "https://github.com/KanjiVG/kanjivg/releases/download/r20260714/kanjivg-20260714-main.zip",
+        KANJIVG_TITLE, 13, "CC BY-SA 3.0, Ulrich Apel (KanjiVG)",
+    ),
 )
 
 /** The recommended dictionaries that none of [installedTitles] matches. */

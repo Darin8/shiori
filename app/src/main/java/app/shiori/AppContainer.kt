@@ -12,6 +12,7 @@ import app.shiori.capture.CapturedFrameHolder
 import app.shiori.dict.Deinflector
 import app.shiori.dict.DictSearch
 import app.shiori.dict.DictionaryDb
+import app.shiori.dict.KanjiLookup
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.dict.DictionaryRepository
 import app.shiori.dict.GlossIndexer
@@ -42,6 +43,7 @@ class AppContainer(private val app: Application) {
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
     val furigana by lazy { FuriganaReadings(lookup) }
     val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
+    val kanjiLookup by lazy { KanjiLookup(dictionaryDb) }
     /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
     val glossIndexer by lazy { GlossIndexer(dictionaryDb, scope) }
     /** Recommended-dictionary downloads; they outlive the Settings page. */

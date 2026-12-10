@@ -17,6 +17,7 @@ import app.shiori.dict.LookupResult
 import app.shiori.dict.TermEntry
 import app.shiori.dict.distinctPositions
 import app.shiori.dict.groupFrequencies
+import app.shiori.dict.isCommon
 import app.shiori.dict.isFormsRow
 import app.shiori.dict.senseNumber
 import app.shiori.ui.Sumi
@@ -71,8 +72,11 @@ class EntryPopup(
     /** Word audio and the scope its lookups and playback run in; without them the card has no play button. */
     private val audio: WordAudio? = null,
     private val audioScope: CoroutineScope? = null,
+    /** The entry page: the card grows to its content (the page scrolls, not the card) and the header shows a Common badge. */
+    private val pageLayout: Boolean = false,
 ) {
     var onIndexChanged: ((LookupResult) -> Unit)? = null
+    var onAddStateChanged: ((AddState) -> Unit)? = null
     var onClose: (() -> Unit)? = null
 
     private var index = 0
@@ -175,7 +179,7 @@ class EntryPopup(
             addView(playButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
             addView(addButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
         }
-        val maxCardDefault = (metrics.heightPixels * maxHeightFraction).toInt()
+        val maxCardDefault = if (pageLayout) Int.MAX_VALUE else (metrics.heightPixels * maxHeightFraction).toInt()
         val card = object : LinearLayout(context) {
             override fun onMeasure(w: Int, h: Int) {
                 val cap = popupView.maxTotalHeight
@@ -244,6 +248,11 @@ class EntryPopup(
         translationText.contentDescription = if (t is LineTranslation.Done) "Line translation: ${t.text}" else null
     }
 
+    val addState: AddState get() = state
+
+    /** Presses the Add button as a tap would. */
+    fun pressAdd() = press()
+
     fun setAddState(state: AddState, unavailableLabel: String? = null) {
         gate.state = state
         this.unavailable = unavailableLabel
@@ -298,6 +307,7 @@ class EntryPopup(
         meta.removeAllViews()
         // Pager first (left), then one badge per frequency dictionary: label and value(s), no bar.
         if (results.size > 1) meta.addView(stepper)
+        if (pageLayout && r.isCommon) meta.addView(text(11f, pal.tertiary, 600).apply { text = "Common" })
         for ((name, value) in groupFrequencies(r.frequencies)) {
             meta.addView(freqGroup(name.replace(Regex("v\\d.*$"), ""), value))
         }
@@ -437,6 +447,7 @@ class EntryPopup(
         addButton.isEnabled = state == AddState.READY
         status.text = if (state == AddState.UNAVAILABLE) unavailable ?: "Anki unavailable" else ""
         status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
+        onAddStateChanged?.invoke(state)
     }
 
     private class AddLook(val label: String, val style: Sumi.Style, val color: Int?)

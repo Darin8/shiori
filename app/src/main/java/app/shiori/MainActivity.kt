@@ -326,6 +326,7 @@ class MainActivity : ComponentActivity() {
                 search = { q, english, cancelled -> container.dictSearch.search(q, english, cancelled = cancelled) },
                 describe = { container.dictSearch.describe(it) },
                 entryResults = { e, r, i -> container.dictSearch.entryResults(e, r, i) },
+                kanji = { container.kanjiLookup.section(it) },
                 enabledCount = { container.dictionaryDb.enabledDictionaries().size },
                 indexPercent = container.glossIndexer.percent,
                 startIndex = { container.glossIndexer.start() },

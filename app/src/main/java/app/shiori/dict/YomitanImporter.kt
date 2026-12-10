@@ -20,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 private val TERM_BANK = Regex("""term_bank_\d+\.json""")
 private val META_BANK = Regex("""term_meta_bank_\d+\.json""")
 private val TAG_BANK = Regex("""tag_bank_\d+\.json""")
+private val KANJI_BANK = Regex("""kanji_bank_\d+\.json""")
 
 /**
  * Imports a Yomitan dictionary zip (format 3) and returns its title from index.json. The zip is spooled to a temp
@@ -31,50 +32,42 @@ fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
     try {
         zip.use { input -> tmp.outputStream().use { input.copyTo(it) } }
         ZipFile(tmp).use { zf ->
-            val indexEntry = zf.getEntry("index.json") ?: error("index.json missing")
+            val indexEntry = zf.getEntry("index.json") ?: return if (isKanjiVgZip(zf)) importKanjiVg(zf, db) else error("index.json missing")
             val index = Json.parseToJsonElement(zf.getInputStream(indexEntry).readBytes().decodeToString()).jsonObject
             val title = index["title"]?.str() ?: error("index.json has no title")
             val revision = index["revision"]?.str()
             val banks = zf.entries().asSequence().map { it.name }.sorted().toList()
             val hasTerms = banks.any { TERM_BANK.matches(it.substringAfterLast('/')) }
             val hasMeta = banks.any { META_BANK.matches(it.substringAfterLast('/')) }
+            val hasKanji = banks.any { KANJI_BANK.matches(it.substringAfterLast('/')) }
             val sqlite = db.db
             // One transaction: a failed import leaves no partial rows and a failed re-import keeps the old dictionary.
             sqlite.beginTransaction()
             try {
-                // A re-import keeps the dictionary's enabled flag and place in the order.
-                var enabled = 1
-                var position: Long? = null
-                sqlite.rawQuery("SELECT enabled, position FROM dicts WHERE title = ?", arrayOf(title)).use { c ->
-                    if (c.moveToFirst()) { enabled = c.getInt(0); position = if (c.isNull(1)) null else c.getLong(1) }
-                }
-                deleteGlossIndexRows(sqlite, title)
-                sqlite.execSQL("DELETE FROM terms WHERE dictionary = ?", arrayOf(title))
-                sqlite.execSQL("DELETE FROM meta WHERE dictionary = ?", arrayOf(title))
-                sqlite.execSQL("DELETE FROM pitch WHERE dictionary = ?", arrayOf(title))
-                sqlite.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
-                sqlite.execSQL("DELETE FROM tags WHERE dictionary = ?", arrayOf(title))
+                val previous = removeDictionary(sqlite, title)
                 for (name in banks) {
                     val base = name.substringAfterLast('/')
                     val isTerm = TERM_BANK.matches(base)
                     val isTag = TAG_BANK.matches(base)
-                    if (!isTerm && !isTag && !META_BANK.matches(base)) continue
+                    val isKanji = KANJI_BANK.matches(base)
+                    if (!isTerm && !isTag && !isKanji && !META_BANK.matches(base)) continue
                     zf.getInputStream(zf.getEntry(name)).use { stream ->
                         val rows = Json.decodeToSequence(stream, JsonElement.serializer(), DecodeSequenceMode.ARRAY_WRAPPED)
                         when {
                             isTerm -> insertTerms(sqlite, rows, title)
                             isTag -> insertTags(sqlite, rows, title)
+                            isKanji -> insertKanji(sqlite, rows, title)
                             else -> insertMeta(sqlite, rows, title)
                         }
                     }
                 }
-                val kind = if (hasTerms && hasMeta) "mixed" else if (hasMeta) "meta" else "terms"
-                val place = position ?: sqlite.rawQuery("SELECT COALESCE(MAX(position), 0) + 1 FROM dicts", null)
-                    .use { c -> c.moveToFirst(); c.getLong(0) }
-                sqlite.execSQL(
-                    "INSERT INTO dicts(title, revision, kind, enabled, position) VALUES(?,?,?,?,?)",
-                    arrayOf<Any?>(title, revision, kind, enabled, place),
-                )
+                val kind = when {
+                    hasKanji && !hasTerms -> KIND_KANJI
+                    hasTerms && hasMeta -> "mixed"
+                    hasMeta -> "meta"
+                    else -> "terms"
+                }
+                registerDictionary(sqlite, title, revision, kind, previous)
                 sqlite.setTransactionSuccessful()
             } finally {
                 sqlite.endTransaction()
@@ -84,6 +77,29 @@ fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
     } finally {
         tmp.delete()
     }
+}
+
+/** A dictionary's flag and place in the order, kept across a re-import. */
+internal class DictionarySlot(val enabled: Int, val position: Long?)
+
+/** Removes [title]'s rows (a re-import replaces them) and returns the slot it held, if it was installed. */
+internal fun removeDictionary(sqlite: SQLiteDatabase, title: String): DictionarySlot? {
+    var slot: DictionarySlot? = null
+    sqlite.rawQuery("SELECT enabled, position FROM dicts WHERE title = ?", arrayOf(title)).use { c ->
+        if (c.moveToFirst()) slot = DictionarySlot(c.getInt(0), if (c.isNull(1)) null else c.getLong(1))
+    }
+    deleteDictionaryRows(sqlite, title)
+    return slot
+}
+
+/** Adds the `dicts` row, in the slot the dictionary held before or at the end of the order. */
+internal fun registerDictionary(sqlite: SQLiteDatabase, title: String, revision: String?, kind: String, previous: DictionarySlot?) {
+    val place = previous?.position ?: sqlite.rawQuery("SELECT COALESCE(MAX(position), 0) + 1 FROM dicts", null)
+        .use { c -> c.moveToFirst(); c.getLong(0) }
+    sqlite.execSQL(
+        "INSERT INTO dicts(title, revision, kind, enabled, position) VALUES(?,?,?,?,?)",
+        arrayOf<Any?>(title, revision, kind, previous?.enabled ?: 1, place),
+    )
 }
 
 private fun JsonElement.str(): String? = (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
@@ -198,5 +214,28 @@ private fun insertPitches(st: SQLiteStatement, expression: String, data: JsonEle
         st.bindLong(3, position.toLong())
         st.bindString(4, dictionary)
         st.executeInsert()
+    }
+}
+
+/** `[character, onyomi, kunyomi, tags, meanings[], stats{}]`. */
+private fun insertKanji(sqlite: SQLiteDatabase, rows: Sequence<JsonElement>, dictionary: String) {
+    val st = sqlite.compileStatement("INSERT INTO kanji(character, onyomi, kunyomi, tags, meanings, stats, dictionary) VALUES(?,?,?,?,?,?,?)")
+    try {
+        for (row in rows) {
+            val r = row as? JsonArray ?: continue
+            if (r.size < 6) continue
+            val character = r[0].str() ?: continue
+            st.clearBindings()
+            st.bindString(1, character)
+            st.bindString(2, r[1].str() ?: "")
+            st.bindString(3, r[2].str() ?: "")
+            st.bindString(4, r[3].str() ?: "")
+            st.bindString(5, r[4].toString())
+            st.bindString(6, r[5].toString())
+            st.bindString(7, dictionary)
+            st.executeInsert()
+        }
+    } finally {
+        st.close()
     }
 }

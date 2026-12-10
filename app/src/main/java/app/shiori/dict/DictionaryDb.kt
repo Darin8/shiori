@@ -26,8 +26,8 @@ data class Frequency(val dictionary: String, val value: Int, val display: String
 data class DictInfo(val title: String, val revision: String?, val enabled: Boolean, val position: Int)
 
 /** Yomitan dictionaries in SQLite. name = null gives an in-memory database. */
-class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, DictionaryStore {
-    private val helper = object : SQLiteOpenHelper(context, name, null, 5) {
+class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, DictionaryStore, KanjiStore {
+    private val helper = object : SQLiteOpenHelper(context, name, null, 6) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE terms(expression TEXT NOT NULL, reading TEXT NOT NULL, rules TEXT NOT NULL, " +
@@ -48,9 +48,10 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
             db.execSQL("CREATE TABLE tags(dictionary TEXT NOT NULL, name TEXT NOT NULL, ord INTEGER NOT NULL)")
             createGlossIndex(db)
             createPitchTable(db)
+            createKanjiTables(db)
         }
 
-        // Databases before version 2 lack definition tags and are rebuilt. Versions 3 to 5 add columns and tables in place: never drop tables, imported rows are expensive to rebuild.
+        // Databases before version 2 lack definition tags and are rebuilt. Versions 3 to 6 add columns and tables in place: never drop tables, imported rows are expensive to rebuild.
         // [GlossIndexer] fills the version 4 English full-text table in the background.
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) {
@@ -73,6 +74,8 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
             }
             // Dictionaries imported before version 5 have no pitch rows until they are imported again.
             if (oldVersion < 5) createPitchTable(db)
+            // Kanji and stroke rows appear when a KANJIDIC or KanjiVG dictionary is imported.
+            if (oldVersion < 6) createKanjiTables(db)
         }
     }
 
@@ -87,6 +90,16 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
     private fun createPitchTable(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE pitch(expression TEXT NOT NULL, reading TEXT NOT NULL, position INTEGER NOT NULL, dictionary TEXT NOT NULL)")
         db.execSQL("CREATE INDEX pitch_expression ON pitch(expression)")
+    }
+
+    private fun createKanjiTables(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE kanji(character TEXT NOT NULL, onyomi TEXT NOT NULL, kunyomi TEXT NOT NULL, tags TEXT NOT NULL, " +
+                "meanings TEXT NOT NULL, stats TEXT NOT NULL, dictionary TEXT NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX kanji_character ON kanji(character)")
+        db.execSQL("CREATE TABLE strokes(character TEXT NOT NULL, paths TEXT NOT NULL, numbers TEXT NOT NULL, dictionary TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX strokes_character ON strokes(character)")
     }
 
     private fun tagOrders(): Map<Pair<String, String>, Int> {
@@ -203,14 +216,51 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
     override fun delete(title: String) {
         db.beginTransaction()
         try {
-            deleteGlossIndexRows(db, title)
-            for (table in listOf("terms", "meta", "pitch", "tags")) db.execSQL("DELETE FROM $table WHERE dictionary = ?", arrayOf(title))
-            db.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
+            deleteDictionaryRows(db, title)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
+
+    override fun kanji(characters: List<String>): Map<String, KanjiInfo> {
+        val out = LinkedHashMap<String, KanjiInfo>()
+        for (chunk in characters.distinct().chunked(MAX_PARAMS)) {
+            val marks = chunk.joinToString(",") { "?" }
+            db.rawQuery(
+                "SELECT k.character, k.onyomi, k.kunyomi, k.tags, k.meanings, k.stats FROM kanji k " +
+                    "JOIN dicts d ON d.title = k.dictionary WHERE d.enabled = 1 AND k.character IN ($marks) ORDER BY d.position, k.rowid",
+                chunk.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val character = c.getString(0)
+                    if (character !in out) out[character] = parseKanjiInfo(character, c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5))
+                }
+            }
+        }
+        return out
+    }
+
+    override fun strokes(characters: List<String>): Map<String, KanjiStrokes> {
+        val out = LinkedHashMap<String, KanjiStrokes>()
+        for (chunk in characters.distinct().chunked(MAX_PARAMS)) {
+            val marks = chunk.joinToString(",") { "?" }
+            db.rawQuery(
+                "SELECT s.character, s.paths, s.numbers FROM strokes s JOIN dicts d ON d.title = s.dictionary " +
+                    "WHERE d.enabled = 1 AND s.character IN ($marks) ORDER BY d.position, s.rowid",
+                chunk.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val character = c.getString(0)
+                    if (character !in out) out[character] = decodeStrokes(c.getString(1), c.getString(2))
+                }
+            }
+        }
+        return out
+    }
+
+    override fun hasDictionaryOfKind(kind: String): Boolean =
+        db.rawQuery("SELECT 1 FROM dicts WHERE kind = ? AND enabled = 1 LIMIT 1", arrayOf(kind)).use { it.moveToFirst() }
 
     override fun import(zip: InputStream): String = importYomitanZip(zip, this)
 
@@ -224,6 +274,16 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
     private companion object {
         const val MAX_PARAMS = 500
     }
+}
+
+/** Every table that keeps rows per dictionary; the full-text index is cleared first by [deleteGlossIndexRows]. */
+private val DICTIONARY_TABLES = listOf("terms", "meta", "pitch", "tags", "kanji", "strokes")
+
+/** Removes a dictionary's rows from every table, its `dicts` row included. */
+internal fun deleteDictionaryRows(db: SQLiteDatabase, title: String) {
+    deleteGlossIndexRows(db, title)
+    for (table in DICTIONARY_TABLES) db.execSQL("DELETE FROM $table WHERE dictionary = ?", arrayOf(title))
+    db.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
 }
 
 /** Removes the full-text rows of a dictionary's terms (call before deleting the terms). */

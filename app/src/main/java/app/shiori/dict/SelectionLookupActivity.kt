@@ -36,6 +36,7 @@ class SelectionLookupActivity : ComponentActivity() {
             search = selection::search,
             describe = { container.dictSearch.describe(it) },
             entryResults = { e, r, steps -> container.dictSearch.entryResults(e, r, steps) },
+            kanji = { container.kanjiLookup.section(it) },
             enabledCount = { container.dictionaryDb.enabledDictionaries().size },
             indexPercent = container.glossIndexer.percent,
             startIndex = { container.glossIndexer.start() },

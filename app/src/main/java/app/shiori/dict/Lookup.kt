@@ -21,6 +21,11 @@ data class LookupResult(
 
 private const val INFLECTION_SEPARATOR = " « "
 
+private val COMMON_TAGS = setOf("P", "priority form", "★", "common")
+
+/** True when a dictionary marks the word as common (JMdict's priority flag, Jitendex's priority form). */
+val LookupResult.isCommon: Boolean get() = senses.any { row -> row.definitionTags.any { it in COMMON_TAGS } }
+
 /** The `forms` row of a yomitan JMdict word: its glossary lists the alternative spellings, it is not a sense. */
 val TermEntry.isFormsRow: Boolean get() = "forms" in definitionTags
 
