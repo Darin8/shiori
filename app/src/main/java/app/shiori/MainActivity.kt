@@ -313,6 +313,7 @@ class MainActivity : ComponentActivity() {
             dictionaries = container.dictionaries,
             downloads = container.downloads,
             audio = container.wordAudio,
+            known = container.knownWords,
             dictReload = dictReload,
             onDictChanged = { refreshDictionaries() },
             onAnki = ::onAnki,
@@ -334,6 +335,7 @@ class MainActivity : ComponentActivity() {
                 ankiState = anki::state,
                 ankiAdd = { r -> anki.add(r, "", 0, null) },
                 audio = container.wordAudio,
+                known = container.knownWords,
                 onAddDictionary = {
                     settingsPage = SettingsPage.Dictionaries
                     select(Dest.Settings)

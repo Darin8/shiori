@@ -68,7 +68,7 @@ internal fun EntryDetailBody(host: DictionaryHost, open: OpenEntry, onClose: () 
                             }
                         },
                         widthOverridePx = widthPx, maxHeightFraction = 1f,
-                        audio = host.audio, audioScope = scope,
+                        audio = host.audio, audioScope = scope, isKnown = host.known::isKnown,
                     )
                     p.onClose = onClose
                     p

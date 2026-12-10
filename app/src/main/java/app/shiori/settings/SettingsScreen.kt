@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.shiori.anki.KnownWords
 import app.shiori.audio.WordAudio
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.anki.DECK_NAME
@@ -66,6 +67,7 @@ class SettingsHost(
     val dictionaries: DictionaryRepository,
     val downloads: DictionaryDownloads,
     val audio: WordAudio,
+    val known: KnownWords,
     val dictReload: Int,
     val onDictChanged: () -> Unit,
     val onAnki: () -> Unit,
@@ -156,7 +158,7 @@ private fun summary(p: SettingsPage, s: SetupUi, dictCount: Int, version: String
 private fun PageContent(page: SettingsPage, s: SetupUi, host: SettingsHost, modifier: Modifier) {
     when (page) {
         SettingsPage.Dictionaries -> DictionaryPage(host.dictionaries, host.downloads, host.audio, modifier, host.dictReload, host.onDictChanged)
-        SettingsPage.Anki -> AnkiPage(s, host.onAnki, modifier)
+        SettingsPage.Anki -> AnkiPage(s, host.known, host.onAnki, modifier)
         SettingsPage.Translation -> TranslationPage(s.translation, host.translate, host.saveTranslation, modifier)
         SettingsPage.GameCapture -> TextPage(modifier) {
             SwitchListItem(
@@ -186,7 +188,7 @@ private fun TextPage(modifier: Modifier, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun AnkiPage(s: SetupUi, onAction: () -> Unit, modifier: Modifier) {
+private fun AnkiPage(s: SetupUi, known: KnownWords, onAction: () -> Unit, modifier: Modifier) {
     TextPage(modifier) {
         Text(
             when {
@@ -207,5 +209,6 @@ private fun AnkiPage(s: SetupUi, onAction: () -> Unit, modifier: Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
         )
+        KnownWordsRow(known, s.ankiInstalled, s.ankiPermitted, Modifier.padding(top = 16.dp))
     }
 }

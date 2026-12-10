@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import app.shiori.anki.AnkiExporter
+import app.shiori.anki.KnownWords
+import app.shiori.anki.KnownWordsFile
+import app.shiori.anki.PrefsKnownWordsSettings
 import app.shiori.audio.MediaClipPlayer
 import app.shiori.audio.WordAudio
 import app.shiori.book.Library
@@ -40,7 +43,7 @@ class AppContainer(private val app: Application) {
         Deinflector(app.assets.open("japanese-transforms.json").bufferedReader().use { it.readText() })
     }
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
-    val furigana by lazy { FuriganaReadings(lookup) }
+    val furigana by lazy { FuriganaReadings(lookup) { knownWords.words.value } }
     val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
     /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
     val glossIndexer by lazy { GlossIndexer(dictionaryDb, scope) }
@@ -50,6 +53,9 @@ class AppContainer(private val app: Application) {
     val ocr by lazy { defaultOcrEngine(app) }
     val wordAudio by lazy { WordAudio(prefs, app.contentResolver, MediaClipPlayer()) }
     val exporter by lazy { AnkiExporter(app, wordAudio) }
+    val knownWords by lazy {
+        KnownWords(KnownWordsFile(File(app.filesDir, "known_words.txt")), exporter, PrefsKnownWordsSettings(prefs), scope)
+    }
     val library by lazy { Library(File(app.filesDir, "books")) }
     val libraryRepository by lazy { LibraryRepository(library, scope) }
     val dictionaries by lazy { DictionaryRepository(dictionaryDb) }

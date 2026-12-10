@@ -71,6 +71,8 @@ class EntryPopup(
     /** Word audio and the scope its lookups and playback run in; without them the card has no play button. */
     private val audio: WordAudio? = null,
     private val audioScope: CoroutineScope? = null,
+    /** Whether the word (expression, reading) is one the user already knows; known words get a chip beside the headword. */
+    private val isKnown: (expression: String, reading: String) -> Boolean = { _, _ -> false },
 ) {
     var onIndexChanged: ((LookupResult) -> Unit)? = null
     var onClose: (() -> Unit)? = null
@@ -91,6 +93,13 @@ class EntryPopup(
     private val semibold = Sumi.font(context, 600)
 
     private val headword = RubyView(context).apply { setTypeface(semibold) }
+    private val knownChip = text(11f, pal.onTertiaryContainer, 600).apply {
+        text = "Known"
+        gravity = Gravity.CENTER
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+        background = GradientDrawable().apply { cornerRadius = dp(Sumi.XS.toInt()).toFloat(); setColor(pal.tertiaryContainer) }
+        visibility = View.GONE
+    }
     private val meta = ChipFlow(context, dp(10), dp(2)).apply { clipChildren = false }
     private val pitchRow = ChipFlow(context, dp(14), dp(2)).apply { visibility = View.GONE }
     private val status = text(11f, pal.onSurfaceVariant)
@@ -172,6 +181,7 @@ class EntryPopup(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
             addView(headword, LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(2) })
+            addView(knownChip, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8); topMargin = dp(8) })
             addView(playButton, LinearLayout.LayoutParams(dp(40), dp(40)).apply { leftMargin = dp(8) })
             addView(addButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
         }
@@ -292,6 +302,7 @@ class EntryPopup(
 
         headword.set(furiganaSegments(e.expression, e.reading), 22f * metrics.scaledDensity, pal.onSurface, pal.onSurfaceVariant)
 
+        knownChip.visibility = if (isKnown(e.expression, e.reading)) View.VISIBLE else View.GONE
         bindPitch(r)
         bindAudio(e)
 

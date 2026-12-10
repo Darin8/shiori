@@ -18,6 +18,7 @@ import app.shiori.dict.LookupResult
 import app.shiori.layout.TextBlocks
 import app.shiori.ocr.OcrLine
 import app.shiori.overlay.AddState
+import app.shiori.anki.KnownWords
 import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.FuriganaReadings
 import app.shiori.overlay.Hit
@@ -38,6 +39,7 @@ class OverlayTapUi(
     private val translation: TranslationController,
     private val anki: AnkiAddFlow,
     private val audio: WordAudio,
+    private val known: KnownWords,
     private val scope: CoroutineScope,
     private val readings: FuriganaReadings,
     private val furiganaEnabled: () -> Boolean,
@@ -170,7 +172,7 @@ class OverlayTapUi(
     /** Shows the popup at once with Add disabled; the AnkiDroid check fills in the state afterwards. */
     private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, lines: List<OcrLine>, frameWidth: Int) {
         lateinit var p: EntryPopup
-        p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) }, audio = audio, audioScope = scope)
+        p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) }, audio = audio, audioScope = scope, isKnown = known::isKnown)
         p.onClose = { clearSelection() }
         p.onIndexChanged = { r ->
             overlay.highlight(hit, r.matched.length)

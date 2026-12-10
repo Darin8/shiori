@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.shiori.R
+import app.shiori.anki.isKnownWord
 import app.shiori.dict.HitSummary
 import app.shiori.dict.QueryKind
 import app.shiori.dict.SearchHit
@@ -104,6 +105,7 @@ fun DictionaryScreen(host: DictionaryHost, focusRequest: Boolean, onFocusHandled
     var query by rememberSaveable { mutableStateOf("") }
     var open by rememberSaveable(stateSaver = OpenEntrySaver) { mutableStateOf<OpenEntry?>(null) }
     val percent by host.indexPercent.collectAsState()
+    val known by host.known.words.collectAsState()
     val ready = percent == 100
     val q = query.trim()
 
@@ -196,7 +198,7 @@ fun DictionaryScreen(host: DictionaryHost, focusRequest: Boolean, onFocusHandled
                         hits = hits, hitsFor = hitsFor, query = q, shown = shown, state = listState, summaries = summaries,
                         describe = { h -> withContext(Dispatchers.IO) { host.describe(h) } },
                         percent = if (classifyQuery(q) == QueryKind.LATIN && percent in 0..99) percent else null,
-                        selected = open.takeIf { wide }, onOpen = ::openEntry,
+                        selected = open.takeIf { wide }, known = known, onOpen = ::openEntry,
                     )
                 }
             }
@@ -338,6 +340,7 @@ internal fun ResultsPane(
     describe: suspend (SearchHit) -> HitSummary,
     percent: Int?,
     selected: OpenEntry?,
+    known: Set<String>,
     onOpen: (SearchHit) -> Unit,
 ) {
     val margin = screenMargin()
@@ -360,7 +363,10 @@ internal fun ResultsPane(
             LaunchedEffect(k) {
                 if (k !in summaries) summaries[k] = describe(hit)
             }
-            ResultRow(hit, summaries[k], selected?.let { it.expression == hit.expression && it.reading == hit.reading } == true) { onOpen(hit) }
+            ResultRow(
+                hit, summaries[k], selected?.let { it.expression == hit.expression && it.reading == hit.reading } == true,
+                isKnownWord(known, hit.expression, hit.reading),
+            ) { onOpen(hit) }
         }
         if (!settled && list.isEmpty()) item(key = "loading") {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -386,7 +392,7 @@ private fun IndexBanner(percent: Int) {
 }
 
 @Composable
-private fun ResultRow(hit: SearchHit, summary: HitSummary?, selected: Boolean, onClick: () -> Unit) {
+private fun ResultRow(hit: SearchHit, summary: HitSummary?, selected: Boolean, known: Boolean, onClick: () -> Unit) {
     val shape = MaterialTheme.shapes.medium
     val scheme = MaterialTheme.colorScheme
     ListItem(
@@ -394,14 +400,8 @@ private fun ResultRow(hit: SearchHit, summary: HitSummary?, selected: Boolean, o
         headlineContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(hit.expression, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (hit.common) {
-                    Surface(
-                        color = scheme.tertiaryContainer, contentColor = scheme.onTertiaryContainer, shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.padding(start = 8.dp),
-                    ) {
-                        Text("Common", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                    }
-                }
+                if (hit.common) Chip("Common", scheme.tertiaryContainer, scheme.onTertiaryContainer)
+                if (known) Chip("Known", scheme.secondaryContainer, scheme.onSecondaryContainer)
             }
         },
         supportingContent = {
@@ -424,4 +424,11 @@ private fun ResultRow(hit: SearchHit, summary: HitSummary?, selected: Boolean, o
         colors = ListItemDefaults.colors(containerColor = if (selected) scheme.secondaryContainer else Color.Transparent),
         modifier = Modifier.clip(shape).focusRing(shape).clickable(role = Role.Button, onClick = onClick),
     )
+}
+
+@Composable
+private fun Chip(label: String, container: Color, content: Color) {
+    Surface(color = container, contentColor = content, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(start = 8.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    }
 }
