@@ -99,6 +99,7 @@ fun SelectionLookup(host: DictionaryHost, text: String, onDismiss: () -> Unit) {
 @Composable
 private fun SelectionResults(host: DictionaryHost, text: String, onOpen: (SearchHit) -> Unit, modifier: Modifier) {
     val percent by host.indexPercent.collectAsState()
+    val known by host.known.words.collectAsState()
     val ready = percent == 100
     val enabled by produceState<Int?>(null) { value = withContext(Dispatchers.IO) { host.enabledCount() } }
     var hits by remember { mutableStateOf<List<SearchHit>?>(null) }
@@ -131,7 +132,7 @@ private fun SelectionResults(host: DictionaryHost, text: String, onOpen: (Search
                 hits = hits, hitsFor = text, query = text, shown = PAGE, state = rememberLazyListState(), summaries = summaries,
                 describe = { h -> withContext(Dispatchers.IO) { host.describe(h) } },
                 percent = if (classifyQuery(text) == QueryKind.LATIN && percent in 0..99) percent else null,
-                selected = null, onOpen = onOpen,
+                selected = null, known = known, onOpen = onOpen,
             )
         }
     }

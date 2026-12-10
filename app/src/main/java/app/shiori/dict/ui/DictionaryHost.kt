@@ -1,5 +1,6 @@
 package app.shiori.dict.ui
 
+import app.shiori.anki.KnownWords
 import app.shiori.audio.WordAudio
 import app.shiori.dict.HitSummary
 import app.shiori.dict.KanjiSection
@@ -24,5 +25,6 @@ class DictionaryHost(
     val ankiState: suspend (LookupResult) -> Pair<AddState, String?>,
     val ankiAdd: suspend (LookupResult) -> Boolean,
     val audio: WordAudio,
+    val known: KnownWords,
     val onAddDictionary: () -> Unit,
 )

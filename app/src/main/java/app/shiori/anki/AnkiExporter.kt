@@ -9,6 +9,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import app.shiori.audio.WordAudio
+import com.ichi2.anki.FlashCardsContract
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
 
@@ -16,7 +17,7 @@ import java.io.File
  * Adds cards to AnkiDroid through its API. Every function that touches the API is blocking (it hits a
  * ContentProvider) and must be called off the main thread.
  */
-class AnkiExporter(private val context: Context, private val audio: WordAudio) : AnkiCardStore {
+class AnkiExporter(private val context: Context, private val audio: WordAudio) : AnkiCardStore, KnownNoteSource {
     private fun packageName(): String? = AddContentApi.getAnkiDroidPackageName(context)
 
     private fun permitted() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -79,6 +80,44 @@ class AnkiExporter(private val context: Context, private val audio: WordAudio) :
         }
     }
 
+    override fun accessProblem(): String? = ankiAccessProblem(packageName() != null, permitted())
+
+    override fun deckNames(): List<String> = guarded { AddContentApi(context).deckList?.values?.toList() ?: emptyList() }
+
+    override fun fieldNames(): List<String> = guarded {
+        val api = AddContentApi(context)
+        api.modelList.orEmpty().keys.flatMap { api.getFieldList(it)?.toList() ?: emptyList() }.distinct()
+    }
+
+    /** AnkiDroid's note query takes an Anki search as its selection. */
+    override fun notes(deck: String): List<AnkiNote> = guarded {
+        val api = AddContentApi(context)
+        val fieldNamesByModel = HashMap<Long, List<String>>()
+        val notes = ArrayList<AnkiNote>()
+        val cursor = context.contentResolver.query(
+            FlashCardsContract.Note.CONTENT_URI, arrayOf(FlashCardsContract.Note.MID, FlashCardsContract.Note.FLDS),
+            deckSearch(deck), null, null,
+        ) ?: throw AnkiReadException("AnkiDroid didn't answer")
+        cursor.use {
+            while (it.moveToNext()) {
+                val modelId = it.getLong(0)
+                val names = fieldNamesByModel.getOrPut(modelId) { api.getFieldList(modelId)?.toList() ?: emptyList() }
+                notes += AnkiNote(names, it.getString(1).orEmpty().split(FIELD_SEPARATOR))
+            }
+        }
+        notes
+    }
+
+    private fun <T> guarded(read: () -> T): T = try {
+        read()
+    } catch (e: SecurityException) {
+        throw AnkiReadException("Allow AnkiDroid access", e)
+    } catch (e: IllegalStateException) {
+        throw AnkiReadException(ANKI_ERROR_LABEL, e)
+    } catch (e: IllegalArgumentException) {
+        throw AnkiReadException(ANKI_ERROR_LABEL, e)
+    }
+
     /** Hands [file] to AnkiDroid's media folder and returns what it answered, or null. */
     private fun addMedia(api: AddContentApi, ankiPackage: String, file: File, type: String): String? {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -99,5 +138,6 @@ class AnkiExporter(private val context: Context, private val audio: WordAudio) :
 
     companion object {
         const val PERMISSION = "com.ichi2.anki.permission.READ_WRITE_DATABASE"
+        private const val FIELD_SEPARATOR = "\u001f"
     }
 }

@@ -129,4 +129,17 @@ class FuriganaReadingsTest {
         r.runs("今日")
         assertTrue(calls > n)
     }
+
+    @Test fun knownWordsGetNoReadingButStillConsumeTheirText() {
+        val runs = rubyRuns("今日は天気", { it.expression == "今日" }) { match("今日は天気", it) }
+        assertEquals(listOf(RubyRun(3, 5, "てんき")), runs)
+    }
+
+    @Test fun cachedReadingsFollowTheKnownSet() {
+        var known: Set<String> = emptySet()
+        val r = FuriganaReadings({ t, i -> match(t, i) }, { known })
+        assertEquals(2, r.runs("今日は天気").size)
+        known = setOf("てんき", "天気")
+        assertEquals(listOf(RubyRun(0, 2, "きょう")), r.runs("今日は天気"))
+    }
 }

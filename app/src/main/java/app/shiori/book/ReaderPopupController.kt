@@ -12,6 +12,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import app.shiori.LOG_TAG
 import app.shiori.anki.AnkiAddFlow
+import app.shiori.anki.KnownWords
 import app.shiori.audio.WordAudio
 import app.shiori.dict.DictionaryDb
 import app.shiori.dict.Lookup
@@ -45,6 +46,7 @@ internal class ReaderPopupController(
     private val translation: TranslationController,
     private val anki: AnkiAddFlow,
     private val audio: WordAudio,
+    private val known: KnownWords,
     private val scope: CoroutineScope,
     private val main: Handler,
     private val palette: () -> SumiPalette,
@@ -115,7 +117,7 @@ internal class ReaderPopupController(
         val sentenceStart = if (range.isEmpty()) 0 else range.first
 
         lateinit var p: EntryPopup
-        p = EntryPopup(activity, results, AddState.CHECKING, onAdd = { r -> add(p, sentence, index - sentenceStart, r) }, pal = palette(), audio = audio, audioScope = scope)
+        p = EntryPopup(activity, results, AddState.CHECKING, onAdd = { r -> add(p, sentence, index - sentenceStart, r) }, pal = palette(), audio = audio, audioScope = scope, isKnown = known::isKnown)
         p.onClose = { closePopup() }
         p.onIndexChanged = { r ->
             evaluate("Reader.highlight(${r.matched.length})")

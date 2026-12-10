@@ -16,6 +16,7 @@ class ShioriApp : Application() {
         super.onCreate()
         container = AppContainer(this)
         DictionaryDownloads.deleteStaleTempFiles(cacheDir)
+        container.scope.launch { container.knownWords.start() }
         container.scope.launch(Dispatchers.IO) {
             val freed = ModelCleanup.deleteDownloadedModels(noBackupFilesDir)
             if (freed > 0) Log.i(LOG_TAG, "Deleted old translation models, freed ${freed / 1_000_000} MB")

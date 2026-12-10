@@ -9,6 +9,13 @@ const val MODEL_NAME = "JP Mining Note"
 const val DECK_NAME = "Default"
 const val ANKI_ERROR_LABEL = "AnkiDroid error"
 
+/** Why AnkiDroid can't be used yet, or null when it is installed and allowed. */
+fun ankiAccessProblem(installed: Boolean, permitted: Boolean): String? = when {
+    !installed -> "AnkiDroid missing"
+    !permitted -> "Allow AnkiDroid access"
+    else -> null
+}
+
 /** Checks in order: installed, permitted, note type, deck. Names match exactly. */
 fun resolveTarget(
     installed: Boolean,
@@ -17,8 +24,7 @@ fun resolveTarget(
     decks: Map<Long, String>,
     fieldNames: (Long) -> List<String>,
 ): AnkiTarget {
-    if (!installed) return AnkiTarget.Unavailable("AnkiDroid missing")
-    if (!permitted) return AnkiTarget.Unavailable("Allow AnkiDroid access")
+    ankiAccessProblem(installed, permitted)?.let { return AnkiTarget.Unavailable(it) }
     val modelId = models.entries.firstOrNull { it.value == MODEL_NAME }?.key
         ?: return AnkiTarget.Unavailable("Note type missing")
     val deckId = decks.entries.firstOrNull { it.value == DECK_NAME }?.key
