@@ -420,7 +420,6 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Live reads only inside regions, so it cannot start without one. */
-internal fun needsRegionForLive(mode: OcrMode, regionCount: Int): Boolean = mode == OcrMode.LIVE && regionCount == 0
 
 /**
  * The Translate lines row's summary: whether the server (the only engine inside Shiori) is set up, and whether the

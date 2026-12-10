@@ -30,7 +30,7 @@ class CostMeterTest {
         meter.onPass(10, 50, 40, 3, 0, 300)
         assertEquals(4, out.size)
         val s = out.last()
-        assertTrue(s, s.startsWith("cost summary passes=3 avgTotal=200ms reused=4 recognized=2 skipunchanged=2 skipaway=0 skippopup=0 skipbusy=1 skipnoregion=0 cpu=3000ms wall=30000ms cpuOfOneCore=10.0%"))
+        assertTrue(s, s.startsWith("cost summary passes=3 avgTotal=200ms reused=4 recognized=2 skipunchanged=2 skipaway=0 skippopup=0 skipbusy=1 cpu=3000ms wall=30000ms cpuOfOneCore=10.0%"))
         assertTrue(s, s.endsWith("battery=50% current=-300.0mA"))
     }
 

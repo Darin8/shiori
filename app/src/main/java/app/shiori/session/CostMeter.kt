@@ -53,7 +53,7 @@ class CostMeter(
         val cpu = cpuMs() - windowCpu
         val pct = if (span > 0) cpu * 100.0 / span else 0.0
         val avg = if (passes > 0) totalSum / passes else 0
-        val skipCounts = listOf("unchanged", "away", "popup", "busy", "noregion")
+        val skipCounts = listOf("unchanged", "away", "popup", "busy")
             .joinToString(" ") { "skip$it=${skips[it] ?: 0}" }
         log(
             "cost summary passes=$passes avgTotal=${avg}ms reused=$reusedSum recognized=$recognizedSum $skipCounts " +

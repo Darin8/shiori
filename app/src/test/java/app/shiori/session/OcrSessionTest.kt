@@ -1,6 +1,5 @@
 package app.shiori.session
 
-import app.shiori.needsRegionForLive
 import android.graphics.Bitmap
 import app.shiori.ocr.Box
 import app.shiori.ocr.OcrChar
@@ -360,25 +359,12 @@ class OcrSessionTest {
     }
 
     @Test
-    fun `live with no regions never reads or updates on its own and starts once a region appears`() = runTest {
+    fun `live with no regions reads the whole screen`() = runTest {
         mode = OcrMode.LIVE
-        var regions = emptyList<Box>()
-        val s = session(region = { regions })
+        val s = session(region = { emptyList() })
         s.onSessionStarted(); runCurrent()
-        advanceTimeBy(30_000); runCurrent()
-        assertEquals(0, ocrs())
-        assertEquals(0, passes())
-        regions = screenRegion
-        advanceTimeBy(3000); runCurrent()
         assertEquals(1, ocrs())
         s.stop()
-    }
-
-    @Test
-    fun `live needs a region to start from the setup screen`() {
-        assertTrue(needsRegionForLive(OcrMode.LIVE, 0))
-        assertFalse(needsRegionForLive(OcrMode.LIVE, 1))
-        assertFalse(needsRegionForLive(OcrMode.HOTKEY, 0))
     }
 
     @Test
@@ -499,7 +485,7 @@ class OcrSessionTest {
         val s = session(region = { emptyList() })
         s.onSessionStarted(); runCurrent()
         s.onHotkey(); runCurrent()
-        assertEquals(1, passes())
+        assertEquals(2, passes()) // the first live pass, then the hotkey's
         s.stop()
     }
 

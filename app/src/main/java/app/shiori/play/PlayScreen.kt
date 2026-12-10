@@ -1,6 +1,5 @@
 package app.shiori.play
 
-import app.shiori.needsRegionForLive
 import app.shiori.SetupUi
 import app.shiori.R
 import androidx.compose.foundation.background
@@ -91,7 +90,6 @@ fun PlayScreen(s: SetupUi, actions: PlayActions) {
 
 @Composable
 private fun SessionCard(s: SetupUi, actions: PlayActions) {
-    val needRegion = !s.sessionActive && needsRegionForLive(s.mode, s.regionCount)
     val focus = remember { FocusRequester() }
     Card(
         Modifier.fillMaxWidth(),
@@ -112,9 +110,9 @@ private fun SessionCard(s: SetupUi, actions: PlayActions) {
                 }
             } else {
                 Button(
-                    onClick = if (needRegion) actions.onSetRegion else actions.onStart,
+                    onClick = actions.onStart,
                     modifier = Modifier.widthIn(max = 400.dp).fillMaxWidth().focusRequester(focus).focusRing(CircleShape),
-                ) { Text(if (needRegion) "Set region" else "Start session") }
+                ) { Text("Start session") }
             }
         }
     }
@@ -208,25 +206,12 @@ private fun PlaySettings(s: SetupUi, actions: PlayActions) {
             },
             colors = transparent,
         )
-        val needRegion = needsRegionForLive(s.mode, s.regionCount)
         ListItem(
             headlineContent = { Text("OCR region") },
-            supportingContent = {
-                Text(
-                    when {
-                        !s.hasFrame -> "Play a game with the hotkey first to capture a frame"
-                        needRegion -> "Live mode reads only inside a region"
-                        else -> regionLabel(s.regionCount)
-                    },
-                )
-            },
+            supportingContent = { Text(regionLabel(s.regionCount)) },
             trailingContent = {
-                val edit: @Composable () -> Unit = { Text("Edit") }
-                if (needRegion && s.hasFrame) {
-                    Button(onClick = actions.onSetRegion, modifier = Modifier.focusRing(CircleShape), content = { edit() })
-                } else {
-                    OutlinedButton(onClick = actions.onSetRegion, enabled = s.hasFrame, modifier = Modifier.focusRing(CircleShape), content = { edit() })
-                }
+                // Regions are drawn on a captured frame, so Edit waits for the first hotkey read.
+                OutlinedButton(onClick = actions.onSetRegion, enabled = s.hasFrame, modifier = Modifier.focusRing(CircleShape)) { Text("Edit") }
             },
             colors = transparent,
         )

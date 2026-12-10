@@ -44,8 +44,8 @@ interface TapUi {
 /**
  * Capture + OCR passes that refresh the tap layer; the game is never paused or covered.
  * - [OcrMode.HOTKEY]: each hotkey press is one pass; the layer stays until the next press.
- * - [OcrMode.LIVE]: every [intervalMs] a pass reads the user's OCR regions (none set: no reads). The hotkey reads
- *   the whole screen.
+ * - [OcrMode.LIVE]: every [intervalMs] a pass reads the user's OCR regions (none set: the whole screen). The hotkey
+ *   reads the whole screen.
  * A pass is skipped (never queued) while another runs or a popup is open, and a result arriving under a popup is
  * dropped. [sessionActive] tells "no capture session" (ask for consent) from a capture that just timed out.
  */
@@ -147,7 +147,6 @@ class OcrSession(
                     when {
                         pkg == null || hidden() -> skipTick("away")
                         ui.popupOpen -> skipTick("popup")
-                        region(pkg).isEmpty() -> skipTick("noregion")
                         busy.get() -> skipTick("busy")
                         else -> launch {
                             val noFrame = pass(manual = false) == Result.NoFrame
