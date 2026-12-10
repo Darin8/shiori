@@ -15,6 +15,7 @@ import app.shiori.dict.DictionaryRepository
 import app.shiori.dict.GlossIndexer
 import app.shiori.dict.Lookup
 import app.shiori.ocr.defaultOcrEngine
+import app.shiori.overlay.FuriganaReadings
 import app.shiori.prefs.AppPrefs
 import app.shiori.translate.TranslationController
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,7 @@ class AppContainer(private val app: Application) {
         Deinflector(app.assets.open("japanese-transforms.json").bufferedReader().use { it.readText() })
     }
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
+    val furigana by lazy { FuriganaReadings(lookup) }
     val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
     /** Fills the English search index in the background after the database upgrade; resumes after a kill. */
     val glossIndexer by lazy { GlossIndexer(dictionaryDb, scope) }

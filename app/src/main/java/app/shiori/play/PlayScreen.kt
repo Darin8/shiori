@@ -48,6 +48,7 @@ import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.ScreenTopBar
+import app.shiori.ui.SwitchListItem
 import app.shiori.ui.focusRing
 import app.shiori.ui.screenMargin
 
@@ -58,6 +59,7 @@ class PlayActions(
     val onSetRegion: () -> Unit,
     val onMode: (OcrMode) -> Unit,
     val onInterval: (Int) -> Unit,
+    val onFurigana: (Boolean) -> Unit,
     val onHotkey: () -> Unit,
     val onAllowAccessibility: () -> Unit,
     val onAddDictionary: () -> Unit,
@@ -176,6 +178,10 @@ private fun PlaySettings(s: SetupUi, actions: PlayActions) {
                 colors = transparent,
             )
         }
+        SwitchListItem(
+            "Furigana over game text", s.furigana, actions.onFurigana, Modifier.fillMaxWidth(),
+            supporting = "Show readings above kanji in the game's text.",
+        )
         ListItem(
             headlineContent = { Text("Hotkey") },
             trailingContent = {

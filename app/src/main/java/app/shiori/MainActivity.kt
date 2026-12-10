@@ -78,6 +78,7 @@ data class SetupUi(
     val status: SetupStatus,
     val mode: OcrMode,
     val intervalSeconds: Int,
+    val furigana: Boolean,
     val recording: Boolean,
     val regionCount: Int,
     val hasFrame: Boolean,
@@ -212,6 +213,7 @@ class MainActivity : ComponentActivity() {
             status = SetupStatus(hotkeyService = accessibilityEnabled(), hotkeyKeys = keys, dictionaries = dictTitles),
             mode = OcrMode.fromPref(prefs.getString(AppPrefs.OCR_MODE, null)),
             intervalSeconds = LiveInterval.fromPref(prefs.getInt(AppPrefs.LIVE_INTERVAL_SEC, LiveInterval.DEFAULT)),
+            furigana = prefs.getBoolean(AppPrefs.FURIGANA_OVERLAY, false),
             recording = HotkeyService.recording && HotkeyService.instance != null,
             regionCount = if (pkg == null) 0 else parseRegions(prefs.getString(AppPrefs.regionKey(pkg), null)).size,
             hasFrame = pkg != null && frameAvailable(mem != null, savedFrames),
@@ -299,6 +301,7 @@ class MainActivity : ComponentActivity() {
             onSetRegion = ::openRegions, // closes itself when there is no frame yet
             onMode = { m -> if (m != s.mode) prefs.edit().putString(AppPrefs.OCR_MODE, m.pref).apply() },
             onInterval = { v -> if (v != s.intervalSeconds) prefs.edit().putInt(AppPrefs.LIVE_INTERVAL_SEC, v).apply() },
+            onFurigana = { on -> prefs.edit().putBoolean(AppPrefs.FURIGANA_OVERLAY, on).apply() },
             onHotkey = ::onHotkey,
             onAllowAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             onAddDictionary = {

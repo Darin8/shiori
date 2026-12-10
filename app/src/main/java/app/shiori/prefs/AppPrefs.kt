@@ -13,6 +13,8 @@ object AppPrefs {
     const val SAVE_FRAMES = "saveFrames"
     const val OCR_MODE = "ocrMode"
     const val LIVE_INTERVAL_SEC = "liveIntervalSec"
+    /** Draw readings above kanji in the game's recognised text. */
+    const val FURIGANA_OVERLAY = "furiganaOverlay"
     /** The package of the last captured game frame, for the region editor and the Settings summary. */
     const val LAST_FRAME_PACKAGE = "last_frame_package"
     /** The top-level destination the app opens on ("read" and "play" predate Settings). */

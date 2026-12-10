@@ -62,6 +62,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         if (key == AppPrefs.HOTKEY_KEYS) matcher.keys = loadKeys(prefs)
         val liveSettingChanged = key == AppPrefs.OCR_MODE || key == AppPrefs.LIVE_INTERVAL_SEC
         if (liveSettingChanged && ::session.isInitialized) session.onSettingsChanged()
+        if (key == AppPrefs.FURIGANA_OVERLAY && ::ui.isInitialized) ui.onFuriganaSettingChanged()
     }
 
     override fun onServiceConnected() {
@@ -71,7 +72,11 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         if (::session.isInitialized) session.stop()
         val container = application.container
-        ui = OverlayTapUi(this, container.lookup, container.translation, AnkiAddFlow(container.exporter), scope)
+        ui = OverlayTapUi(
+            this, container.lookup, container.translation, AnkiAddFlow(container.exporter), scope,
+            container.furigana,
+            furiganaEnabled = { prefs.getBoolean(AppPrefs.FURIGANA_OVERLAY, false) },
+        )
         session = OcrSession(
             capture = { CaptureService.instance?.captureFrame() },
             ocr = container.ocr,

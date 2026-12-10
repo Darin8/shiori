@@ -3,6 +3,7 @@ package app.shiori.session
 import android.graphics.Bitmap
 import android.util.Log
 import app.shiori.LOG_TAG
+import app.shiori.layout.dropRuby
 import app.shiori.ocr.Box
 import app.shiori.ocr.OcrEngine
 import app.shiori.ocr.OcrLine
@@ -220,7 +221,7 @@ class OcrSession(
             val soft = if (fake == null) software(frame) else frame
             var stats: PassStats? = null
             val lines = if (fakeOut != null) fakeOut.second else try {
-                val r = linesInRegions(ocr.read(soft, ReadContext(live = false, regions = regions)), regions)
+                val r = linesInRegions(dropRuby(ocr.read(soft, ReadContext(live = false, regions = regions))), regions)
                 stats = ocr.lastStats
                 r
             } catch (x: CancellationException) {

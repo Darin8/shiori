@@ -18,11 +18,16 @@ import app.shiori.layout.TextBlocks
 import app.shiori.ocr.OcrLine
 import app.shiori.overlay.AddState
 import app.shiori.overlay.EntryPopup
+import app.shiori.overlay.FuriganaReadings
 import app.shiori.overlay.Hit
 import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.TapLayerOverlay
+import android.database.sqlite.SQLiteException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /** Real [TapUi]: tap layer over the game, tap to look up, popup, add to Anki. View work runs on the main thread. */
@@ -32,12 +37,17 @@ class OverlayTapUi(
     private val translation: TranslationController,
     private val anki: AnkiAddFlow,
     private val scope: CoroutineScope,
+    private val readings: FuriganaReadings,
+    private val furiganaEnabled: () -> Boolean,
 ) : TapUi {
     private val main = Handler(Looper.getMainLooper())
     private val overlay = TapLayerOverlay(context)
     private var frame: Bitmap? = null
     private var popup: EntryPopup? = null
     private var tapSeq = 0
+    private var shownLines: List<OcrLine> = emptyList()
+    private var furiganaSeq = 0
+    private var furiganaJob: Job? = null
     @Volatile private var popupShown = false
 
     override val popupOpen: Boolean get() = popupShown
@@ -67,8 +77,42 @@ class OverlayTapUi(
 
     private fun apply(frame: Bitmap, lines: List<OcrLine>) {
         this.frame = frame
+        shownLines = lines
         anki.invalidate()
         overlay.update(frame.width, frame.height, lines, onOutside = { clearSelection() }) { hit -> onTap(lines, hit) }
+        overlay.setFurigana(emptyList())
+        updateFurigana()
+    }
+
+    /** The "Furigana over game text" setting changed: show or hide the readings on the lines now on screen. */
+    fun onFuriganaSettingChanged() {
+        main.post { updateFurigana() }
+    }
+
+    /** Main thread only. Readings come from the dictionary, so they are computed off-thread and dropped if the lines moved on. */
+    private fun updateFurigana() {
+        val seq = ++furiganaSeq
+        furiganaJob?.cancel()
+        furiganaJob = null
+        val lines = shownLines
+        if (!furiganaEnabled() || lines.isEmpty()) {
+            overlay.setFurigana(emptyList())
+            return
+        }
+        furiganaJob = scope.launch(Dispatchers.Default) {
+            val marks = try {
+                readings.marksFor(lines) { ensureActive() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SQLiteException) {
+                Log.e(LOG_TAG, "furigana lookup failed", e)
+                emptyList()
+            } catch (e: IllegalStateException) {
+                Log.e(LOG_TAG, "furigana lookup failed", e)
+                emptyList()
+            }
+            main.post { if (seq == furiganaSeq) overlay.setFurigana(marks) }
+        }
     }
 
     override fun closePopup() {
@@ -78,6 +122,10 @@ class OverlayTapUi(
     override fun clear() {
         main.post {
             tapSeq++
+            furiganaSeq++
+            furiganaJob?.cancel()
+            furiganaJob = null
+            shownLines = emptyList()
             anki.invalidate()
             setPopup(null)
             frame = null

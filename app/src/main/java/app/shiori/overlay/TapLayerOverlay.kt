@@ -20,7 +20,7 @@ import app.shiori.ocr.Box as FrameBox
 
 /**
  * The invisible tap layer over the running game: touches outside recognised text always reach the window below.
- *  - one full-screen NOT_TOUCHABLE window that only draws the highlight;
+ *  - one full-screen NOT_TOUCHABLE window that only draws (highlight, leader, furigana);
  *  - one small touchable window per OCR line (line box + slop) that hit-tests taps;
  *  - the popup in its own window, touchable only within its bounds (a tap elsewhere arrives as ACTION_OUTSIDE).
  * All windows are accessibility overlays and never focusable, so the gamepad keeps going to the game. Line windows
@@ -45,12 +45,15 @@ class TapLayerOverlay(
         /** Popup leader line in screen pixels (null when no popup). */
         var leader: Leader? = null
         private val dp = context.resources.displayMetrics.density
+        var furigana: List<RubyMark> = emptyList()
         private val palette = Sumi.palette(context)
+        private val furiganaPainter = FuriganaPainter(dp, palette)
         override fun onDraw(c: Canvas) {
             val loc = IntArray(2)
             getLocationOnScreen(loc)
             val d = display()
             val m = FrameMap(frameW, frameH, d.width(), d.height(), loc[0].toFloat(), loc[1].toFloat())
+            if (furigana.isNotEmpty()) furiganaPainter.draw(c, furigana, m)
             if (highlight.isNotEmpty()) {
                 val boxes = highlight.map { m.toView(FrameBox(it.left, it.top, it.right, it.bottom)) }
                 val union = RectF(
@@ -195,6 +198,12 @@ class TapLayerOverlay(
     private fun removeLast() {
         val w = lineWindows.removeAt(lineWindows.size - 1)
         remove(w.view)
+    }
+
+    /** Draws [marks] (readings over the recognised text) on the touch-transparent window; empty removes them. */
+    fun setFurigana(marks: List<RubyMark>) {
+        highlightView?.furigana = marks
+        highlightView?.invalidate()
     }
 
     /** Highlights chars [hit.charIndex, hit.charIndex + length) of the hit line. */
