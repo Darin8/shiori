@@ -982,6 +982,20 @@ async function autoStopTests(browser, label, size) {
     await settle(fresh);
     const mid = await fresh.evaluate(() => window.Reader._firstVisibleOffset());
     check(`${label}: mid-chapter position restores`, mid.chapter === 0 && Math.abs(mid.offset - 700) < 60, JSON.stringify(mid));
+    // Positions saved at the start of a text node or on whitespace between paragraphs have no box of their own.
+    const edges = await fresh.evaluate(() => {
+      const c = window.Reader._state.chapters[2];
+      const starts = c.nodes.map((n) => c.offs.get(n)).filter((o) => o > 300);
+      const blank = c.nodes.find((n) => c.offs.get(n) > 300 && !n.data.trim());
+      return { start: starts[0], blank: blank ? c.offs.get(blank) : null };
+    });
+    for (const [kind, off] of [['text node start', edges.start], ['whitespace', edges.blank]]) {
+      if (off == null) { check(`${label}: position at a ${kind} restores`, false, 'the test book has no such offset past 300'); continue; }
+      await fresh.evaluate((c) => window.Reader.init(c), config({ chapter: 2, offset: off }));
+      await settle(fresh);
+      const at = await fresh.evaluate(() => window.Reader._firstVisibleOffset());
+      check(`${label}: position at a ${kind} (${off}) restores there, not at the chapter start`, at.chapter === 2 && Math.abs(at.offset - off) < 60, JSON.stringify(at));
+    }
     await fresh.screenshot({ path: `${shots}/${label}-restored.png` });
     await fresh.close();
     await page.close();

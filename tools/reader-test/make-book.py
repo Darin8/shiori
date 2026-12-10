@@ -26,7 +26,9 @@ paras = [
 ]
 
 def chapter(n, title, count):
-    body = f'<h2 id="c{n}">{title}</h2>' + "".join(f"<p>{paras[i % len(paras)]}</p>" for i in range(count))
+    # Chapter 3 is laid out the way most EPUBs are: a newline between paragraphs, a whitespace text node the reader skips.
+    sep = "\n" if n == 3 else ""
+    body = f'<h2 id="c{n}">{title}</h2>' + sep.join(f"<p>{paras[i % len(paras)]}</p>" for i in range(count))
     if n == 1:
         body += '<p>これは<span class="em-sesame">傍点</span>と<span class="red">赤字</span>の段落。</p>'
         body += '<p>次は<a href="ch2.xhtml#c2">第二章</a>へ。</p>'

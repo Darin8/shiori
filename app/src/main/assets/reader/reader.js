@@ -120,18 +120,6 @@
     return o === undefined ? -1 : o + offset;
   }
 
-  /** (node, offset) for a ruby-free offset within chapter [i]; clamps to the end. */
-  function chapterPoint(i, target) {
-    const c = state.chapters[i];
-    if (!c || !c.nodes.length) return null;
-    for (const n of c.nodes) {
-      const o = c.offs.get(n);
-      if (target <= o + n.data.length) return { node: n, offset: Math.max(0, target - o) };
-    }
-    const last = c.nodes[c.nodes.length - 1];
-    return { node: last, offset: last.data.length };
-  }
-
   function abs(url, against) {
     try { return new URL(url, against).href; } catch (e) { return url; }
   }
@@ -273,15 +261,8 @@
   function scrollToOffset(i, offset) {
     const el = chapterEl(i);
     if (!el) return;
-    const p = offset ? chapterPoint(i, offset) : null;
-    let rect = null;
-    if (p) {
-      const r = document.createRange();
-      r.setStart(p.node, p.offset);
-      r.setEnd(p.node, Math.min(p.node.data.length, p.offset + 1));
-      rect = r.getBoundingClientRect();
-      if (!rect.width && !rect.height) rect = null;
-    }
+    // An offset at a text node boundary or on collapsed whitespace has no box of its own.
+    const rect = offset ? bookmarkRect(i, offset) : null;
     if (!rect && i === 0) { if (vertical()) viewport.scrollLeft = 0; else viewport.scrollTop = 0; return; }
     bringToStart(rect || el.getBoundingClientRect());
   }
@@ -448,14 +429,16 @@
   for (const ev of ['touchend', 'touchcancel']) window.addEventListener(ev, () => { touchDown = false; released(); }, { passive: true, capture: true });
   for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, (e) => { if (e.pointerType !== 'touch') { pointerHeld = false; released(); } }, { passive: true, capture: true });
   window.addEventListener('blur', () => { touchDown = false; pointerHeld = false; });
-  // Images that finish loading after the first layout move the text; until the reader moves, hold the restored place.
+  // Images and fonts that finish loading after the first layout move the text; until the reader moves, hold the restored place.
   let anchorTimer = 0;
-  content.addEventListener('load', () => {
+  function holdAnchor() {
     queueMarker();
     if (!state.anchor) return;
     clearTimeout(anchorTimer);
     anchorTimer = setTimeout(() => { if (state.anchor) scrollToOffset(state.anchor.chapter, state.anchor.offset); }, 100);
-  }, true);
+  }
+  content.addEventListener('load', holdAnchor, true);
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', holdAnchor);
 
   let scrollTimer = 0, frameQueued = false;
   /** The scroll has been quiet for SETTLE_MS: a reader's move starts auto bookmark, anything else only updates the readout. */
@@ -495,19 +478,25 @@
     requestAnimationFrame(() => { markerQueued = false; placeMarker(); });
   }
 
-  /** Client rect of the first drawn character at or after [offset] in chapter [i] (skips collapsed whitespace), or null. */
+  /**
+   * Client rect of the first drawn character at or after [offset] in chapter [i] (skips collapsed whitespace), else of
+   * the last one before it (an offset at the chapter's end), or null.
+   */
   function bookmarkRect(i, offset) {
     const c = state.chapters[i];
     if (!c) return null;
-    let left = 200; // characters to try
+    const drawn = (n, k) => { const r = charRect(n, k); return r && (r.width || r.height) ? r : null; };
+    let left = 200; // characters to try each way
     for (const n of c.nodes) {
       const o = c.offs.get(n);
       if (offset >= o + n.data.length) continue;
-      for (let k = Math.max(0, offset - o); k < n.data.length && left-- > 0; k++) {
-        const r = charRect(n, k);
-        if (r && (r.width || r.height)) return r;
-      }
-      if (left <= 0) break;
+      for (let k = Math.max(0, offset - o); k < n.data.length && left-- > 0; k++) { const r = drawn(n, k); if (r) return r; }
+      if (left <= 0) return null;
+    }
+    left = 200;
+    for (let j = c.nodes.length - 1; j >= 0 && left > 0; j--) {
+      const n = c.nodes[j];
+      for (let k = n.data.length - 1; k >= 0 && left-- > 0; k--) { const r = drawn(n, k); if (r) return r; }
     }
     return null;
   }
@@ -532,7 +521,6 @@
     marker.classList.remove('hidden');
   }
   window.addEventListener('resize', queueMarker);
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', queueMarker);
 
   function charRect(node, offset) {
     if (offset < 0 || offset >= node.data.length) return null;
