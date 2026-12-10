@@ -27,7 +27,7 @@ data class DictInfo(val title: String, val revision: String?, val enabled: Boole
 
 /** Yomitan dictionaries in SQLite. name = null gives an in-memory database. */
 class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, DictionaryStore {
-    private val helper = object : SQLiteOpenHelper(context, name, null, 4) {
+    private val helper = object : SQLiteOpenHelper(context, name, null, 5) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE terms(expression TEXT NOT NULL, reading TEXT NOT NULL, rules TEXT NOT NULL, " +
@@ -47,9 +47,10 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
             )
             db.execSQL("CREATE TABLE tags(dictionary TEXT NOT NULL, name TEXT NOT NULL, ord INTEGER NOT NULL)")
             createGlossIndex(db)
+            createPitchTable(db)
         }
 
-        // Databases before version 2 lack definition tags and are rebuilt. Versions 3 and 4 add columns and tables in place: never drop tables, imported rows are expensive to rebuild.
+        // Databases before version 2 lack definition tags and are rebuilt. Versions 3 to 5 add columns and tables in place: never drop tables, imported rows are expensive to rebuild.
         // [GlossIndexer] fills the version 4 English full-text table in the background.
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) {
@@ -70,6 +71,8 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
                 val last = db.rawQuery("SELECT COALESCE(MAX(rowid), 0) FROM terms", null).use { c -> c.moveToFirst(); c.getLong(0) }
                 if (last > 0) db.execSQL("INSERT INTO gloss_backfill(id, next_rowid, last_rowid) VALUES(1, 0, ?)", arrayOf<Any>(last))
             }
+            // Dictionaries imported before version 5 have no pitch rows until they are imported again.
+            if (oldVersion < 5) createPitchTable(db)
         }
     }
 
@@ -78,6 +81,12 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
     private fun createGlossIndex(db: SQLiteDatabase) {
         db.execSQL("CREATE VIRTUAL TABLE gloss_fts USING fts4(gloss, tokenize=porter)")
         db.execSQL("CREATE TABLE gloss_backfill(id INTEGER PRIMARY KEY CHECK(id = 1), next_rowid INTEGER NOT NULL, last_rowid INTEGER NOT NULL)")
+    }
+
+    /** Readings are stored in hiragana so a katakana reading in the term dictionary still finds its pitch. */
+    private fun createPitchTable(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE pitch(expression TEXT NOT NULL, reading TEXT NOT NULL, position INTEGER NOT NULL, dictionary TEXT NOT NULL)")
+        db.execSQL("CREATE INDEX pitch_expression ON pitch(expression)")
     }
 
     private fun tagOrders(): Map<Pair<String, String>, Int> {
@@ -144,6 +153,18 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
         return out
     }
 
+    fun pitches(expression: String, reading: String): List<PitchAccent> {
+        val out = ArrayList<PitchAccent>()
+        db.rawQuery(
+            "SELECT p.dictionary, p.position FROM pitch p JOIN dicts d ON d.title = p.dictionary " +
+                "WHERE d.enabled = 1 AND p.expression = ? AND p.reading = ? ORDER BY d.position, p.rowid",
+            arrayOf(expression, toHiragana(reading)),
+        ).use { c ->
+            while (c.moveToNext()) out += PitchAccent(c.getString(0), c.getInt(1))
+        }
+        return out
+    }
+
     /** All imported dictionaries in the user's order. */
     override fun dictionaryInfos(): List<DictInfo> {
         val out = ArrayList<DictInfo>()
@@ -183,7 +204,7 @@ class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, Dic
         db.beginTransaction()
         try {
             deleteGlossIndexRows(db, title)
-            for (table in listOf("terms", "meta", "tags")) db.execSQL("DELETE FROM $table WHERE dictionary = ?", arrayOf(title))
+            for (table in listOf("terms", "meta", "pitch", "tags")) db.execSQL("DELETE FROM $table WHERE dictionary = ?", arrayOf(title))
             db.execSQL("DELETE FROM dicts WHERE title = ?", arrayOf(title))
             db.setTransactionSuccessful()
         } finally {

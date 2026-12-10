@@ -32,6 +32,12 @@ class AnkiTargetTest {
     }
 
     @Test
+    fun `soundTag accepts the tag or a bare file name`() {
+        assertEquals("[sound:a.mp3]", soundTag("[sound:a.mp3]"))
+        assertEquals("[sound:a.mp3]", soundTag(" a.mp3 "))
+    }
+
+    @Test
     fun `provider error label differs from missing`() {
         assertEquals("AnkiDroid error", ANKI_ERROR_LABEL)
         assert(ANKI_ERROR_LABEL != "AnkiDroid missing")

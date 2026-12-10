@@ -42,6 +42,7 @@ class SelectionLookupActivity : ComponentActivity() {
             saveHistory = {},
             ankiState = anki::state,
             ankiAdd = { r -> anki.add(r, text, text.indexOf(r.matched).coerceAtLeast(0), null) },
+            audio = container.wordAudio,
             onAddDictionary = ::openDictionarySettings,
         )
         setContent { SumiTheme { SelectionLookup(host, text, onDismiss = ::finish) } }

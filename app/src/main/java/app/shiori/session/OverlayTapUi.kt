@@ -13,6 +13,7 @@ import app.shiori.anki.AnkiAddFlow
 import app.shiori.dict.Lookup
 import app.shiori.translate.TranslationController
 import app.shiori.translate.lineTranslation
+import app.shiori.audio.WordAudio
 import app.shiori.dict.LookupResult
 import app.shiori.layout.TextBlocks
 import app.shiori.ocr.OcrLine
@@ -31,6 +32,7 @@ class OverlayTapUi(
     private val lookup: Lookup,
     private val translation: TranslationController,
     private val anki: AnkiAddFlow,
+    private val audio: WordAudio,
     private val scope: CoroutineScope,
 ) : TapUi {
     private val main = Handler(Looper.getMainLooper())
@@ -120,7 +122,7 @@ class OverlayTapUi(
     /** Shows the popup at once with Add disabled; the AnkiDroid check fills in the state afterwards. */
     private fun showEntry(line: OcrLine, hit: Hit, results: List<LookupResult>, lines: List<OcrLine>, frameWidth: Int) {
         lateinit var p: EntryPopup
-        p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) })
+        p = EntryPopup(context, results, AddState.CHECKING, onAdd = { r -> add(p, line, hit, r) }, audio = audio, audioScope = scope)
         p.onClose = { clearSelection() }
         p.onIndexChanged = { r ->
             overlay.highlight(hit, r.matched.length)

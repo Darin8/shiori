@@ -41,6 +41,11 @@ val RECOMMENDED_DICTIONARIES = listOf(
         "https://api.jiten.moe/api/frequency-list/download",
         "Jiten", 8, "Data from jiten.moe",
     ),
+    RecommendedDictionary(
+        "Kanjium Pitch Accents", "Pitch accent patterns, shown beside the reading in the entry.",
+        "https://github.com/toasted-nutbread/yomichan-pitch-accent-dictionary/releases/download/1.0.0/kanjium_pitch_accents.zip",
+        "Kanjium Pitch Accents", 1, "Data from the Kanjium database, Uros Ozvatic",
+    ),
 )
 
 /** The recommended dictionaries that none of [installedTitles] matches. */

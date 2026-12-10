@@ -13,6 +13,7 @@ data class LookupResult(
     val reasons: List<String>,
     val frequencies: List<Frequency>,
     val senses: List<TermEntry> = listOf(entry),
+    val pitches: List<PitchAccent> = emptyList(),
 ) {
     /** The deinflection steps undone to reach the headword, in Yomitan's display form ("negative « past"); null for the dictionary form. */
     val inflection: String? get() = reasons.takeIf { it.isNotEmpty() }?.joinToString(INFLECTION_SEPARATOR)
@@ -114,7 +115,9 @@ class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector)
                     .thenBy { it.first.entry.expression }
                     .thenBy { it.first.entry.sequence }
             )
-            .map { (h, senses, freqs) -> LookupResult(h.entry, h.matched, h.reasons, freqs, senses) }
+            .map { (h, senses, freqs) ->
+                LookupResult(h.entry, h.matched, h.reasons, freqs, senses, db.pitches(h.entry.expression, h.entry.reading))
+            }
     }
 
     private fun better(a: Hit, b: Hit) = when {

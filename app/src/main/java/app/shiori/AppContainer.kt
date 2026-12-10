@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import app.shiori.anki.AnkiExporter
+import app.shiori.audio.MediaClipPlayer
+import app.shiori.audio.WordAudio
 import app.shiori.book.Library
 import app.shiori.book.LibraryRepository
 import app.shiori.capture.CapturedFrameHolder
@@ -44,7 +46,8 @@ class AppContainer(private val app: Application) {
     val downloads by lazy { DictionaryDownloads(app.cacheDir, { dictionaryDb }) }
 
     val ocr by lazy { defaultOcrEngine(app) }
-    val exporter by lazy { AnkiExporter(app) }
+    val wordAudio by lazy { WordAudio(prefs, app.contentResolver, MediaClipPlayer()) }
+    val exporter by lazy { AnkiExporter(app, wordAudio) }
     val library by lazy { Library(File(app.filesDir, "books")) }
     val libraryRepository by lazy { LibraryRepository(library, scope) }
     val dictionaries by lazy { DictionaryRepository(dictionaryDb) }

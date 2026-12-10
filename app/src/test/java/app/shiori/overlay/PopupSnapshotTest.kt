@@ -7,6 +7,7 @@ import android.view.View
 import androidx.test.core.app.ApplicationProvider
 import app.shiori.dict.Frequency
 import app.shiori.dict.LookupResult
+import app.shiori.dict.PitchAccent
 import app.shiori.dict.TermEntry
 import app.shiori.ui.Sumi
 import java.io.File
@@ -84,6 +85,20 @@ class PopupSnapshotTest {
         }
     }
 
+    @Test fun pitchPatternsShowUnderTheHeadwordOnePerDistinctPosition() {
+        val withPitch = result("橋", "はし", fixture("owaru"))
+            .copy(pitches = listOf(PitchAccent("A", 2), PitchAccent("B", 2), PitchAccent("B", 0)))
+        val p = EntryPopup(ctx, listOf(withPitch), AddState.READY, onAdd = {})
+        p.view.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.AT_MOST))
+        val card = (p.view as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+        val row = card.getChildAt(1) as android.view.ViewGroup
+        assertEquals(2, row.childCount)
+        assertTrue(row.measuredHeight > 0)
+        val none = EntryPopup(ctx, listOf(result("橋", "はし", fixture("owaru"))), AddState.READY, onAdd = {})
+        none.view.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(960, View.MeasureSpec.AT_MOST))
+        assertEquals(0, ((none.view as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup).getChildAt(1).measuredHeight)
+    }
+
     @Test fun headwordIsNeverClipped() {
         for (expr in listOf("使いこなす", "取り返しがつかない", "どうにもこうにもならない状況に陥る")) {
             val p = EntryPopup(ctx, listOf(result(expr, "つかいこなす", fixture("owaru"))), AddState.READY, onAdd = {})
@@ -91,7 +106,7 @@ class PopupSnapshotTest {
             val card = (p.view as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
             val head = card.getChildAt(0) as android.view.ViewGroup
             val hw = head.getChildAt(0)
-            val add = head.getChildAt(1)
+            val add = head.getChildAt(head.childCount - 1)
             // Headword and Add share the top row: Add keeps its size at the right, the headword takes the rest and may wrap.
             assertEquals(expr, card.measuredWidth - card.paddingLeft - card.paddingRight, head.measuredWidth)
             assertTrue(expr, hw.measuredWidth in 1..(head.measuredWidth - add.measuredWidth))

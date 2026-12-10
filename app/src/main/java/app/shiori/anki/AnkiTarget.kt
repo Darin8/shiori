@@ -35,3 +35,9 @@ fun parseMediaFileName(returned: String): String? {
     val name = (m?.groupValues?.get(1) ?: returned).trim()
     return name.ifEmpty { null }
 }
+
+/** The `[sound:name]` tag for what AnkiDroid's addMediaFromUri returned for an audio file (the tag itself, or just the file name). */
+fun soundTag(returned: String): String {
+    val trimmed = returned.trim()
+    return if (trimmed.startsWith("[sound:")) trimmed else "[sound:$trimmed]"
+}

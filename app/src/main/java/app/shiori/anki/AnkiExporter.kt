@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
+import app.shiori.audio.WordAudio
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
 
@@ -15,8 +16,7 @@ import java.io.File
  * Adds cards to AnkiDroid through its API. Every function that touches the API is blocking (it hits a
  * ContentProvider) and must be called off the main thread.
  */
-class AnkiExporter(private val context: Context) : AnkiCardStore {
-    
+class AnkiExporter(private val context: Context, private val audio: WordAudio) : AnkiCardStore {
     private fun packageName(): String? = AddContentApi.getAnkiDroidPackageName(context)
 
     private fun permitted() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -44,40 +44,49 @@ class AnkiExporter(private val context: Context) : AnkiCardStore {
         false
     }
 
-    /** Returns the new note id, or null on failure. Without a [frame] (a word added from the dictionary) there is no picture. */
+    /**
+     * Returns the new note id, or null on failure. Without a [frame] (a word added from the dictionary) there is no
+     * picture. The word's audio is added when a pack is set and has a clip; a clip that can't be stored leaves the card
+     * without audio.
+     */
     override fun add(t: AnkiTarget.Ok, input: CardInput, frame: Bitmap?): Long? {
-        if (frame == null) {
-            return try {
-                val fields = buildFields(input, t.fieldNames)
-                val values = t.fieldNames.map { fields[it] ?: "" }.toTypedArray()
-                AddContentApi(context).addNote(t.modelId, t.deckId, values, setOf("yomitan", "retromine"))
-            } catch (e: Exception) {
-                Log.e(LOG_TAG, "AnkiDroid add failed", e)
-                null
-            }
-        }
         val ankiPackage = packageName() ?: return null
-        val dir = File(context.cacheDir, "share").apply { mkdirs() }
-        val file = File(dir, "shiori_${System.currentTimeMillis()}.webp")
+        val dir = File(context.cacheDir, "share")
+        val temporary = ArrayList<File>()
         return try {
-            file.outputStream().use { frame.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            context.grantUriPermission(ankiPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            try {
-                val api = AddContentApi(context)
-                val returned = api.addMediaFromUri(uri, "shiori_${System.currentTimeMillis()}", "image")
-                val name = returned?.let { parseMediaFileName(it) } ?: return null
-                val fields = buildFields(input.copy(pictureFileName = name), t.fieldNames)
-                val values = t.fieldNames.map { fields[it] ?: "" }.toTypedArray()
-                api.addNote(t.modelId, t.deckId, values, setOf("yomitan", "retromine"))
-            } finally {
-                context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val api = AddContentApi(context)
+            var card = input
+            if (frame != null) {
+                dir.mkdirs()
+                val file = File(dir, "shiori_${System.currentTimeMillis()}.webp").also { temporary += it }
+                file.outputStream().use { frame.compress(Bitmap.CompressFormat.WEBP_LOSSY, 80, it) }
+                val returned = addMedia(api, ankiPackage, file, "image") ?: return null
+                card = card.copy(pictureFileName = parseMediaFileName(returned) ?: return null)
             }
+            val entry = input.result.entry
+            audio.exportClip(entry.expression, entry.reading, dir)?.let { clip ->
+                temporary += clip
+                addMedia(api, ankiPackage, clip, "audio")?.let { card = card.copy(audioTag = soundTag(it)) }
+            }
+            val fields = buildFields(card, t.fieldNames)
+            val values = t.fieldNames.map { fields[it] ?: "" }.toTypedArray()
+            api.addNote(t.modelId, t.deckId, values, setOf("yomitan", "retromine"))
         } catch (e: Exception) {
             Log.e(LOG_TAG, "AnkiDroid add failed", e)
             null
         } finally {
-            file.delete()
+            temporary.forEach { it.delete() }
+        }
+    }
+
+    /** Hands [file] to AnkiDroid's media folder and returns what it answered, or null. */
+    private fun addMedia(api: AddContentApi, ankiPackage: String, file: File, type: String): String? {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        context.grantUriPermission(ankiPackage, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return try {
+            api.addMediaFromUri(uri, "shiori_${System.currentTimeMillis()}", type)
+        } finally {
+            context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
 

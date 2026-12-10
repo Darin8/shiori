@@ -71,7 +71,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         if (::session.isInitialized) session.stop()
         val container = application.container
-        ui = OverlayTapUi(this, container.lookup, container.translation, AnkiAddFlow(container.exporter), scope)
+        ui = OverlayTapUi(this, container.lookup, container.translation, AnkiAddFlow(container.exporter), container.wordAudio, scope)
         session = OcrSession(
             capture = { CaptureService.instance?.captureFrame() },
             ocr = container.ocr,

@@ -132,6 +132,7 @@ class ReaderActivity : Activity() {
             activity = this, web = web,
             lookup = container.lookup, dictionaryDb = container.dictionaryDb,
             translation = container.translation, anki = AnkiAddFlow(container.exporter),
+            audio = container.wordAudio,
             scope = scope, main = main, palette = { pal }, evaluate = ::js, onCardChanged = ::updateBackCallback,
         )
         root.addView(web, FrameLayout.LayoutParams(-1, -1))

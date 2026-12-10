@@ -309,6 +309,7 @@ class MainActivity : ComponentActivity() {
         val host = SettingsHost(
             dictionaries = container.dictionaries,
             downloads = container.downloads,
+            audio = container.wordAudio,
             dictReload = dictReload,
             onDictChanged = { refreshDictionaries() },
             onAnki = ::onAnki,
@@ -329,6 +330,7 @@ class MainActivity : ComponentActivity() {
                 saveHistory = { prefs.edit().putString(AppPrefs.DICT_HISTORY, it.joinToString("\n")).apply() },
                 ankiState = anki::state,
                 ankiAdd = { r -> anki.add(r, "", 0, null) },
+                audio = container.wordAudio,
                 onAddDictionary = {
                     settingsPage = SettingsPage.Dictionaries
                     select(Dest.Settings)
