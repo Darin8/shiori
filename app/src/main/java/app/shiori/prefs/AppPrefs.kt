@@ -15,6 +15,8 @@ object AppPrefs {
     const val LIVE_INTERVAL_SEC = "liveIntervalSec"
     /** Draw readings above kanji in the game's recognised text. */
     const val FURIGANA_OVERLAY = "furiganaOverlay"
+    /** Keep the last 30 seconds of game sound during a session, to put the voice line on cards. */
+    const val GAME_AUDIO = "gameAudio"
     /** The package of the last captured game frame, for the region editor and the Settings summary. */
     const val LAST_FRAME_PACKAGE = "last_frame_package"
     /** The top-level destination the app opens on ("read" and "play" predate Settings). */

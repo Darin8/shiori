@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.widget.Toast
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
@@ -79,6 +80,7 @@ data class SetupUi(
     val mode: OcrMode,
     val intervalSeconds: Int,
     val furigana: Boolean,
+    val gameAudio: Boolean,
     val recording: Boolean,
     val regionCount: Int,
     val hasFrame: Boolean,
@@ -131,6 +133,13 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh() }
+    private val recordAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        prefs.edit().putBoolean(AppPrefs.GAME_AUDIO, granted).apply()
+        if (!granted) {
+            Toast.makeText(this, "Recording game audio needs the microphone permission. Allow it in the app's settings.", Toast.LENGTH_LONG).show()
+        }
+        refresh()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -214,6 +223,7 @@ class MainActivity : ComponentActivity() {
             mode = OcrMode.fromPref(prefs.getString(AppPrefs.OCR_MODE, null)),
             intervalSeconds = LiveInterval.fromPref(prefs.getInt(AppPrefs.LIVE_INTERVAL_SEC, LiveInterval.DEFAULT)),
             furigana = prefs.getBoolean(AppPrefs.FURIGANA_OVERLAY, false),
+            gameAudio = prefs.getBoolean(AppPrefs.GAME_AUDIO, false) && hasRecordAudio(),
             recording = HotkeyService.recording && HotkeyService.instance != null,
             regionCount = if (pkg == null) 0 else parseRegions(prefs.getString(AppPrefs.regionKey(pkg), null)).size,
             hasFrame = pkg != null && frameAvailable(mem != null, savedFrames),
@@ -302,6 +312,7 @@ class MainActivity : ComponentActivity() {
             onMode = { m -> if (m != s.mode) prefs.edit().putString(AppPrefs.OCR_MODE, m.pref).apply() },
             onInterval = { v -> if (v != s.intervalSeconds) prefs.edit().putInt(AppPrefs.LIVE_INTERVAL_SEC, v).apply() },
             onFurigana = { on -> prefs.edit().putBoolean(AppPrefs.FURIGANA_OVERLAY, on).apply() },
+            onGameAudio = ::onGameAudio,
             onHotkey = ::onHotkey,
             onAllowAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
             onAddDictionary = {
@@ -381,6 +392,13 @@ class MainActivity : ComponentActivity() {
             HotkeyButtonAction.CANCEL_RECORDING -> HotkeyService.recording = false
         }
         refresh()
+    }
+
+    private fun hasRecordAudio() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun onGameAudio(on: Boolean) {
+        if (on && !hasRecordAudio()) recordAudio.launch(Manifest.permission.RECORD_AUDIO)
+        else prefs.edit().putBoolean(AppPrefs.GAME_AUDIO, on).apply()
     }
 
     private fun onAnki() {

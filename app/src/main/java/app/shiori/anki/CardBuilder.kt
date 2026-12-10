@@ -5,6 +5,7 @@ import app.shiori.dict.LookupResult
 import app.shiori.dict.PitchAccent
 import app.shiori.dict.distinctPositions
 import app.shiori.dict.TermEntry
+import java.io.File
 
 data class CardInput(
     val result: LookupResult,
@@ -15,6 +16,10 @@ data class CardInput(
     val pictureFileName: String,
     /** The `[sound:…]` tag of the word's clip once AnkiDroid has stored it; empty when the card has no audio. */
     val audioTag: String = "",
+    /** The game's voice line, an audio file the exporter hands to AnkiDroid; null when the card has none. */
+    val sentenceAudio: File? = null,
+    /** The `[sound:…]` tag of [sentenceAudio] once AnkiDroid has stored it. */
+    val sentenceAudioTag: String = "",
 )
 
 /**
@@ -22,7 +27,7 @@ data class CardInput(
  * handlebars ported at its default options (v1.0.10). Mapping: Key/Word {expression}, WordReading {furigana-plain},
  * PrimaryDefinition {jpmn-primary-definition}, Sentence {cloze-prefix}<b>{cloze-body}</b>{cloze-suffix},
  * WordReadingHiragana {jpmn-word-reading-hiragana}, FrequenciesStylized {jpmn-frequencies}, FrequencySort
- * {jpmn-frequency-sort}, PASilence a literal, WordAudio {audio}, PAPositions {pitch-accent-positions}, (jp-mining-note has no field for
+ * {jpmn-frequency-sort}, PASilence a literal, WordAudio {audio}, SentenceAudio the game's voice line (no Yomitan equivalent), PAPositions {pitch-accent-positions}, (jp-mining-note has no field for
  * {pitch-accent-categories}). Names missing from the note type are ignored; every name in [fieldNames] is present in the result.
  *
  * Sentence HTML-escapes the cloze parts (Yomitan inserts raw text) because OCR text can contain a stray '<'.
@@ -46,6 +51,7 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         "Picture" to if (input.pictureFileName.isEmpty()) "" else "<img src=\"${input.pictureFileName}\">",
         "PASilence" to "[sound:_silence.wav]",
         "WordAudio" to input.audioTag,
+        "SentenceAudio" to input.sentenceAudioTag,
         "PAPositions" to JpmnTemplates.pitchPositions(input.result.pitches),
         "WordReadingHiragana" to JpmnTemplates.wordReadingHiragana(entry),
         "FrequenciesStylized" to JpmnTemplates.frequencies(input.result.frequencies),

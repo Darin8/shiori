@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Real [TapUi]: tap layer over the game, tap to look up, popup, add to Anki. View work runs on the main thread. */
 class OverlayTapUi(
@@ -43,6 +44,8 @@ class OverlayTapUi(
     private val scope: CoroutineScope,
     private val readings: FuriganaReadings,
     private val furiganaEnabled: () -> Boolean,
+    /** The game's latest voice line as an audio file, or null when none is recorded. */
+    private val voiceLine: suspend () -> File? = { null },
 ) : TapUi {
     private val main = Handler(Looper.getMainLooper())
     private val overlay = TapLayerOverlay(context)
@@ -219,7 +222,7 @@ class OverlayTapUi(
     private fun add(p: EntryPopup, line: OcrLine, hit: Hit, r: LookupResult) {
         val shot = frame ?: return
         scope.launch {
-            val added = anki.add(r, line.text, hit.charIndex, shot)
+            val added = anki.add(r, line.text, hit.charIndex, shot, voiceLine())
             main.post {
                 if (popup !== p || p.current() !== r) return@post
                 if (added) p.setAddState(AddState.ADDED) else p.setAddState(AddState.UNAVAILABLE, "Add failed")

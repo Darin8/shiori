@@ -122,6 +122,13 @@ class CardBuilderTest {
         assertEquals("<ol><li>[0]</li><li>[2]</li></ol>", buildFields(CardInput(several, "恐怖", 0, ""), names)["PAPositions"])
     }
 
+    @Test fun `sentence audio tag fills SentenceAudio and leaves WordAudio alone`() {
+        val base = lookup.at("恐怖", 0).first()
+        val card = buildFields(CardInput(base, "恐怖", 0, "", sentenceAudioTag = "[sound:v.m4a]"), listOf("SentenceAudio", "WordAudio"))
+        assertEquals("[sound:v.m4a]", card["SentenceAudio"])
+        assertEquals("", card["WordAudio"])
+    }
+
     @Test fun `furigana plain matches Yomitan`() {
         assertEquals("恐怖[きょうふ]", furiganaPlain("恐怖", "きょうふ"))
         assertEquals("切[き]り 替[か]わる", furiganaPlain("切り替わる", "きりかわる"))

@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
@@ -27,6 +29,7 @@ import app.shiori.LOG_TAG
 import app.shiori.MainActivity
 import app.shiori.container
 import app.shiori.R
+import app.shiori.prefs.AppPrefs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -42,6 +45,14 @@ class CaptureService : Service() {
     private val lock = Any()
     private var imageThread: HandlerThread? = null
 
+    /** Records the game's sound while the "Record game audio" setting is on; read by the overlay when it makes a card. */
+    val gameAudio = GameAudio()
+    private val prefs: SharedPreferences by lazy { container.prefs }
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == AppPrefs.GAME_AUDIO) syncGameAudio()
+    }
+    private var microphoneForeground = false
+
     @Volatile private var state: CaptureState = CaptureState.NoConsent
 
     val hasProjection: Boolean get() = state !== CaptureState.NoConsent
@@ -55,7 +66,7 @@ class CaptureService : Service() {
             return START_NOT_STICKY
         }
         // startForeground must come before getMediaProjection.
-        startForeground()
+        if (!enterForeground(audioWanted())) enterForeground(false)
         val code = intent?.getIntExtra(EXTRA_CODE, 0) ?: 0
         val data: Intent? = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
         if (data == null) {
@@ -66,7 +77,14 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun startForeground() {
+    private fun audioWanted(): Boolean =
+        prefs.getBoolean(AppPrefs.GAME_AUDIO, false) && checkSelfPermission(RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * (Re)declares the foreground service with the types it needs now; the microphone type is only declared while game
+     * audio records. False when the system refused the type.
+     */
+    private fun enterForeground(microphone: Boolean): Boolean {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Session", NotificationManager.IMPORTANCE_LOW)
@@ -96,7 +114,30 @@ class CaptureService : Service() {
                 ).build()
             )
             .build()
-        startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+            (if (microphone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+        return try {
+            startForeground(1, n, types)
+            microphoneForeground = microphone
+            true
+        } catch (e: SecurityException) {
+            Log.w(LOG_TAG, "foreground type refused", e); false
+        } catch (e: IllegalStateException) {
+            Log.w(LOG_TAG, "foreground type not allowed now", e); false
+        }
+    }
+
+    /** Starts or stops the game-audio recorder to match the setting and permission. Main thread. */
+    private fun syncGameAudio() {
+        val mp = projection ?: return
+        val want = audioWanted()
+        if (want && !gameAudio.recording) {
+            if (!microphoneForeground && !enterForeground(true)) return
+            if (!gameAudio.start(mp)) enterForeground(false)
+        } else if (!want && gameAudio.recording) {
+            gameAudio.stop()
+            enterForeground(false)
+        }
     }
 
     private fun setUp(code: Int, data: Intent) {
@@ -133,12 +174,16 @@ class CaptureService : Service() {
         reader = r
         instance = this
         state = state.next(CaptureEvent.ConsentGranted)
+        prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+        syncGameAudio()
         Log.i(LOG_TAG, "capture ready ${width}x$height")
         listener?.onSessionStarted()
     }
 
     private fun release() {
         val wasRunning = projection != null
+        prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        gameAudio.stop()
         display?.release(); display = null
         synchronized(lock) { held?.close(); held = null }
         reader?.close(); reader = null
@@ -233,6 +278,7 @@ class CaptureService : Service() {
         private const val EXTRA_DATA = "data"
 
         const val ACTION_STOP = "app.shiori.STOP"
+        private const val RECORD_AUDIO = "android.permission.RECORD_AUDIO"
 
         @Volatile var instance: CaptureService? = null
 
