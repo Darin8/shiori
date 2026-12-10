@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 class DictionaryHost(
     val search: (query: String, englishReady: Boolean, cancelled: () -> Boolean) -> List<SearchHit>,
     val describe: (SearchHit) -> HitSummary,
-    val entryResults: (expression: String, reading: String) -> List<LookupResult>,
+    val entryResults: (expression: String, reading: String, inflection: List<String>) -> List<LookupResult>,
     val enabledCount: () -> Int,
     /** Progress of the English index: -1 not checked yet, 0..99 building, 100 ready. */
     val indexPercent: StateFlow<Int>,

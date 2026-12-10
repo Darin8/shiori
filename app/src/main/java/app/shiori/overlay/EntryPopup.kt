@@ -282,9 +282,7 @@ class EntryPopup(
         if (g.partsOfSpeech.isNotEmpty()) {
             meta.addView(text(11f, pal.onSurfaceVariant).apply { text = g.partsOfSpeech.joinToString(" ") })
         }
-        if (r.reasons.isNotEmpty()) {
-            meta.addView(text(11f, pal.onSurfaceVariant).apply { text = r.reasons.joinToString(" ← ") })
-        }
+        r.inflection?.let { chain -> meta.addView(text(11f, pal.onSurfaceVariant).apply { text = chain }) }
 
         glossary.removeAllViews()
         if (results.map { it.entry.dictionary }.distinct().size > 1) {

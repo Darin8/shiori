@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
             DictionaryHost(
                 search = { q, english, cancelled -> container.dictSearch.search(q, english, cancelled = cancelled) },
                 describe = { container.dictSearch.describe(it) },
-                entryResults = { e, r -> container.dictSearch.entryResults(e, r) },
+                entryResults = { e, r, i -> container.dictSearch.entryResults(e, r, i) },
                 enabledCount = { container.dictionaryDb.enabledDictionaries().size },
                 indexPercent = container.glossIndexer.percent,
                 startIndex = { container.glossIndexer.start() },

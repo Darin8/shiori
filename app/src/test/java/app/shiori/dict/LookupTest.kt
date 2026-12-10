@@ -8,6 +8,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -55,6 +56,8 @@ class LookupTest {
             term("片仮名", "かたかな", "n", 30, 9),
             term("食べる", "たべる", "v1", 40, 10),
             term("はし", "はし", "n", 1, 14),
+            term("気がする", "きがする", "exp", 5, 15),
+            term("気", "き", "n", 5, 16),
             term("雲", "くも", "n", 10, 11),
             term("蜘蛛", "くも", "n", 10, 12),
             term("曇", "くも", "n", 50, 13),
@@ -143,5 +146,18 @@ class LookupTest {
         val r = lookup.at("食べなかった", 0)
         assertEquals(1, r.count { it.entry.expression == "食べる" })
         assertEquals("食べなかった", r.first { it.entry.expression == "食べる" }.matched)
+    }
+
+    @Test fun `an expression comes first, then the shorter word from the same start`() {
+        val r = lookup.at("気がするんだ", 0)
+        assertEquals(listOf("気がする", "気"), r.map { it.entry.expression })
+        assertEquals(listOf("気がする", "気"), r.map { it.matched })
+    }
+
+    @Test fun `a conjugated tap carries the undone steps and the dictionary form has none`() {
+        val inflected = lookup.at("食べなかった", 0).first { it.entry.expression == "食べる" }
+        assertTrue(inflected.reasons.isNotEmpty())
+        assertEquals(inflected.reasons.joinToString(" « "), inflected.inflection)
+        assertNull(lookup.at("食べる", 0).first().inflection)
     }
 }

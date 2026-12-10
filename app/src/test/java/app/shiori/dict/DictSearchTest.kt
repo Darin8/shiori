@@ -161,6 +161,15 @@ class DictSearchTest {
         assertEquals(senses[0], r.first().entry)
     }
 
+    @Test fun aSearchForAnInflectedFormCarriesTheUndoneSteps() {
+        val hit = search.search("食べなかった").first()
+        assertEquals("食べる", hit.expression)
+        assertTrue(hit.inflection.isNotEmpty())
+        val shown = search.entryResults(hit.expression, hit.reading, hit.inflection)
+        assertEquals(hit.inflection.joinToString(" « "), shown.first().inflection)
+        assertTrue(search.search("食べる").first().inflection.isEmpty())
+    }
+
     @Test fun noResults() {
         assertTrue(search.search("zzzzzz").isEmpty())
         assertTrue(search.search("").isEmpty())

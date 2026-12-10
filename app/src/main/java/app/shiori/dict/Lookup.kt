@@ -13,7 +13,12 @@ data class LookupResult(
     val reasons: List<String>,
     val frequencies: List<Frequency>,
     val senses: List<TermEntry> = listOf(entry),
-)
+) {
+    /** The deinflection steps undone to reach the headword, in Yomitan's display form ("negative « past"); null for the dictionary form. */
+    val inflection: String? get() = reasons.takeIf { it.isNotEmpty() }?.joinToString(INFLECTION_SEPARATOR)
+}
+
+private const val INFLECTION_SEPARATOR = " « "
 
 /** The `forms` row of a yomitan JMdict word: its glossary lists the alternative spellings, it is not a sense. */
 val TermEntry.isFormsRow: Boolean get() = "forms" in definitionTags
@@ -32,7 +37,10 @@ fun orderSenses(rows: List<TermEntry>): List<TermEntry> =
             .thenByDescending { it.score },
     )
 
-/** Longest-match dictionary lookup from a tapped character, like Yomitan's scan. */
+/**
+ * Dictionary lookup from a tapped character, like Yomitan's scan: every word that starts there, the longest match first
+ * (tapping 気 in 気がする gives 気がする, then 気).
+ */
 class Lookup(private val db: DictionaryDb, private val deinflector: Deinflector) {
 
     private class Hit(val entry: TermEntry, val matched: String, val reasons: List<String>, val exact: Boolean)

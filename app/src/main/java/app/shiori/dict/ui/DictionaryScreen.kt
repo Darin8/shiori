@@ -82,8 +82,8 @@ private const val PAGE = 50
 private const val HISTORY_MAX = 20
 
 private val OpenEntrySaver = listSaver<OpenEntry?, String>(
-    save = { if (it == null) emptyList() else listOf(it.expression, it.reading) },
-    restore = { if (it.size == 2) OpenEntry(it[0], it[1]) else null },
+    save = { if (it == null) emptyList() else listOf(it.expression, it.reading) + it.inflection },
+    restore = { if (it.size >= 2) OpenEntry(it[0], it[1], it.drop(2)) else null },
 )
 
 /** The last results, kept for the process so a rotation or fold shows the list at once and the scroll position holds. */
@@ -175,7 +175,7 @@ fun DictionaryScreen(host: DictionaryHost, focusRequest: Boolean, onFocusHandled
     fun openEntry(hit: SearchHit) {
         addRecent(q)
         focusManager.clearFocus()
-        open = OpenEntry(hit.expression, hit.reading)
+        open = OpenEntry(hit.expression, hit.reading, hit.inflection)
     }
 
     val left: @Composable (Modifier) -> Unit = { modifier ->

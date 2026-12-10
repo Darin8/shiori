@@ -32,7 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal data class OpenEntry(val expression: String, val reading: String)
+internal data class OpenEntry(val expression: String, val reading: String, val inflection: List<String> = emptyList())
 
 /** The full entry: the same popup view as the overlay and the reader, sized to the page, with the Anki Add button. */
 @Composable
@@ -41,7 +41,7 @@ internal fun EntryDetailBody(host: DictionaryHost, open: OpenEntry, onClose: () 
     val scope = rememberCoroutineScope()
     val results by produceState<List<LookupResult>?>(null, open) {
         value = null
-        value = withContext(Dispatchers.IO) { host.entryResults(open.expression, open.reading) }
+        value = withContext(Dispatchers.IO) { host.entryResults(open.expression, open.reading, open.inflection) }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.TopStart) {
         val res = results

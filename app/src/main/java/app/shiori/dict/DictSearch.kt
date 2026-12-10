@@ -36,6 +36,8 @@ data class SearchHit(
     val rank: Int = 0,
     /** Other spellings of the same word (at most [Ranking.ALSO_WRITTEN] of them, rare ones left out). */
     val alsoWritten: List<String> = emptyList(),
+    /** The deinflection steps undone when the query was an inflected form of this word, empty otherwise. */
+    val inflection: List<String> = emptyList(),
 ) {
     val common: Boolean get() = base > COMMON_BASE
 }
@@ -141,6 +143,7 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
 
     private class Group {
         var jpKind: MatchKind? = null
+        var jpReasons: List<String> = emptyList()
         var prefixLength = Int.MAX_VALUE
         val jpRows = ArrayList<Row>()
         var enKind: MatchKind? = null
@@ -160,10 +163,13 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
             if (a == null || r.rowId < a.rowId) anyRow = r
         }
 
-        fun addJp(r: Row, kind: MatchKind, prefixLen: Int) {
+        fun addJp(r: Row, kind: MatchKind, prefixLen: Int, reasons: List<String> = emptyList()) {
             see(r)
             jpRows += r
-            if (jpKind == null || kind < jpKind!!) jpKind = kind
+            if (jpKind == null || kind < jpKind!! || (kind == jpKind && reasons.size < jpReasons.size)) {
+                jpKind = kind
+                jpReasons = reasons
+            }
             if (kind == MatchKind.PREFIX && prefixLen < prefixLength) prefixLength = prefixLen
         }
 
@@ -258,14 +264,18 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
             check()
             for (row in exactRows(deinflections.keys)) {
                 var best: MatchKind? = null
+                var bestReasons = emptyList<String>()
                 for (text in setOf(row.expression, row.reading)) {
                     for (d in deinflections[text].orEmpty()) {
                         if (!deinflector.rulesMatch(d.rules, row.rules)) continue
                         val k = if (d.reasons.isEmpty()) MatchKind.EXACT else MatchKind.DEINFLECTED
-                        if (best == null || k < best) best = k
+                        if (best == null || k < best || (k == best && d.reasons.size < bestReasons.size)) {
+                            best = k
+                            bestReasons = d.reasons
+                        }
                     }
                 }
-                if (best != null) group(row).addJp(row, best, 0)
+                if (best != null) group(row).addJp(row, best, 0, bestReasons)
             }
             for (v in jpTexts) for (column in listOf("expression", "reading")) {
                 check()
@@ -334,6 +344,7 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
                 dictionaryIndex = shown.position, sequence = shown.sequence,
                 rank = rankScore(jp, g.enPenalty, g.enPrimary, bothWays, points),
                 alsoWritten = info?.spellings.orEmpty().filter { it != shown.expression }.take(Ranking.ALSO_WRITTEN),
+                inflection = if (jp == MatchKind.DEINFLECTED) g.jpReasons else emptyList(),
             )
         }
         val provisional = groups.values.mapNotNull { g -> hitOf(g, null)?.let { it to g } }.sortedWith(compareBy(hitOrder) { it.first })
@@ -414,10 +425,10 @@ class DictSearch(private val dict: DictionaryDb, private val deinflector: Deinfl
      * The entries to show in the popup for a headword and reading: every enabled dictionary's rows for this headword and
      * reading, the rows of one entry (one row per JMdict sense) kept together as the entry's senses, like [Lookup.at].
      */
-    fun entryResults(expression: String, reading: String): List<LookupResult> {
+    fun entryResults(expression: String, reading: String, inflection: List<String> = emptyList()): List<LookupResult> {
         val freqs = dict.frequencies(expression, reading)
         return senseGroups(expression, reading).map { senses ->
-            LookupResult(senses.firstOrNull { !it.isFormsRow } ?: senses.first(), expression, emptyList(), freqs, senses)
+            LookupResult(senses.firstOrNull { !it.isFormsRow } ?: senses.first(), expression, inflection, freqs, senses)
         }
     }
 
