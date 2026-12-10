@@ -83,6 +83,8 @@ class GameAudio {
             } finally {
                 rec.release()
                 dispatcher.close()
+                // A recorder that died on its own must not look like it is still recording, or it is never restarted.
+                synchronized(this@GameAudio) { if (record === rec) { record = null; job = null } }
             }
         }
         Log.i(LOG_TAG, "game audio: recording")
