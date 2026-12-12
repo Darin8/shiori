@@ -17,19 +17,25 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.Executors
 
 /**
  * Keeps the last [SECONDS] of the game's sound in memory while a capture session runs, and cuts the latest voice line
  * out of it for a card. RECORD_AUDIO must be granted before [start]. Games that forbid playback capture yield silence.
  */
-class GameAudio {
+class GameAudio : PcmSource {
     private val ring = PcmRing(SAMPLE_RATE * SECONDS)
     private var job: Job? = null
     private var record: AudioRecord? = null
 
     val recording: Boolean @Synchronized get() = job != null
+
+    /** Called with this recording just before [stop] drops the buffer, so a pending clip can be cut from it. */
+    @Volatile var onStopping: ((PcmSource) -> Unit)? = null
+
+    override val sampleRate: Int get() = SAMPLE_RATE
+    override val position: Long get() = ring.position
+    override fun extract(from: Long, to: Long): ShortArray? = ring.extract(from, to)
 
     /** Starts recording the sound the [projection] can capture; false when the recorder could not be set up. */
     @SuppressLint("MissingPermission") // The caller checks RECORD_AUDIO.
@@ -94,6 +100,7 @@ class GameAudio {
     /** Stops recording and drops the buffer. Safe to call when not recording. */
     @Synchronized
     fun stop() {
+        if (job != null) onStopping?.invoke(this)
         val rec = record
         job?.cancel()
         job = null
@@ -107,20 +114,9 @@ class GameAudio {
 
     /** The latest voice line as an .m4a in [dir], or null when nothing was recorded, the buffer is silent or encoding fails. */
     suspend fun voiceLine(dir: File): File? = withContext(Dispatchers.Default) {
-        val pcm = ring.snapshot()
-        val range = pickVoiceLine(pcm, SAMPLE_RATE) ?: return@withContext null
         val file = File(dir, "shiori_voice_${System.currentTimeMillis()}.m4a")
-        try {
-            dir.mkdirs()
-            AacEncoder.encode(pcm.copyOfRange(range.first, range.last + 1), SAMPLE_RATE, file)
-            file
-        } catch (e: IOException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); file.delete(); null
-        } catch (e: IllegalStateException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); file.delete(); null
-        } catch (e: IllegalArgumentException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); file.delete(); null
-        }
+        dir.mkdirs()
+        if (AacEncoder.encodeVoiceLine(ring.snapshot(), SAMPLE_RATE, file)) file else null
     }
 
     companion object {

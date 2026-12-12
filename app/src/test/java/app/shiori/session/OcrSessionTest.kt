@@ -60,10 +60,11 @@ class OcrSessionTest {
         region: (String?) -> List<Box> = { if (mode == OcrMode.LIVE) screenRegion else emptyList() },
         onFrame: (Bitmap, String?) -> Unit = { _, _ -> log += "save" },
         onCaptured: (Bitmap, String?) -> Unit = { _, _ -> },
+        onLines: (Bitmap, List<OcrLine>, String?) -> Unit = { _, _, _ -> },
         cost: CostMeter? = null,
     ) = OcrSession(
         capture, ocr, ui, { if (focusFails) error("windows gone") else focused }, this, { mode }, { intervalMs }, { active },
-        io = StandardTestDispatcher(testScheduler), region = region, onFrame = onFrame, onCaptured = onCaptured,
+        io = StandardTestDispatcher(testScheduler), region = region, onFrame = onFrame, onCaptured = onCaptured, onLines = onLines,
         onGame = { games += it; hidden = false }, hidden = { hidden },
         now = { currentTime }, log = { log += it }, cost = cost,
     )
@@ -592,6 +593,32 @@ class OcrSessionTest {
         s.debugFakePass { frame to emptyList() }; runCurrent()
         assertEquals(2, seen.size)
         s.stop()
+    }
+
+    @Test
+    fun `real passes that read text report their lines, fake and empty ones do not`() = runTest {
+        val seen = mutableListOf<Triple<Bitmap, List<String>, String?>>()
+        var found = listOf(line("はい", 0f))
+        val s = session(ocr = OcrEngine { found }, onLines = { b, l, p -> seen += Triple(b, l.map { it.text }, p) })
+        s.onHotkey(); advanceUntilIdle()
+        assertEquals(1, seen.size)
+        assertSame(frame, seen[0].first)
+        assertEquals(listOf("はい"), seen[0].second)
+        assertEquals("com.game", seen[0].third)
+        found = emptyList()
+        s.onHotkey(); advanceUntilIdle()
+        s.debugFakePass { frame to listOf(line("ふぇいく", 0f)) }; runCurrent()
+        assertEquals(1, seen.size)
+        s.stop()
+    }
+
+    @Test
+    fun `a pass dropped before it may show reports no lines`() = runTest {
+        val seen = mutableListOf<List<OcrLine>>()
+        val s = session(onLines = { _, l, _ -> seen += l })
+        active = false
+        s.onHotkey(); advanceUntilIdle()
+        assertTrue(seen.isEmpty())
     }
 
     @Test

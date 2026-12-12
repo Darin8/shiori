@@ -65,6 +65,8 @@ class OcrSession(
     private val onFrame: (Bitmap, String?) -> Unit = { _, _ -> },
     /** Every real pass: the latest captured frame and its package, kept in memory only. */
     private val onCaptured: (Bitmap, String?) -> Unit = { _, _ -> },
+    /** Every real pass that read text and may show it: the frame, the lines found and the package. Must not block. */
+    private val onLines: (Bitmap, List<OcrLine>, String?) -> Unit = { _, _, _ -> },
     private val cost: CostMeter? = null,
     /** The package a pass ran on, so the caller can hide the layer once it leaves the foreground. */
     private val onGame: (String?) -> Unit = {},
@@ -231,6 +233,7 @@ class OcrSession(
             }
             val t2 = now()
             if (!mayShow(startEpoch, fake != null)) return Result.Dropped
+            if (fake == null && lines.isNotEmpty()) onLines(frame, lines, pkg)
             // A live pass that found the same text (boxes within a few px) leaves the overlay untouched: no window churn.
             val same = fake == null && !manual && sameContent(shownLines, lines)
             if (!same) ui.update(frame, lines) {

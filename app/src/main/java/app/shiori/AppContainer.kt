@@ -9,8 +9,10 @@ import app.shiori.anki.KnownWordsFile
 import app.shiori.anki.PrefsKnownWordsSettings
 import app.shiori.audio.MediaClipPlayer
 import app.shiori.audio.WordAudio
+import app.shiori.backlog.Backlog
 import app.shiori.book.Library
 import app.shiori.book.LibraryRepository
+import app.shiori.capture.CaptureService
 import app.shiori.capture.CapturedFrameHolder
 import app.shiori.dict.Deinflector
 import app.shiori.dict.DictSearch
@@ -63,6 +65,9 @@ class AppContainer(private val app: Application) {
     val dictionaries by lazy { DictionaryRepository(dictionaryDb) }
 
     val captureFrames = CapturedFrameHolder()
+    val backlog by lazy {
+        Backlog(File(app.filesDir, "backlog"), scope, audio = { CaptureService.instance?.gameAudio?.takeIf { it.recording } })
+    }
     val translation by lazy { TranslationController(prefs, scope) }
 }
 

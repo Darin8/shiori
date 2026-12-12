@@ -57,6 +57,9 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".backlog.BacklogActivity"
+            android:exported="false" />
+        <activity
             android:name=".overlay.RegionActivity"
             android:exported="false" />
         <activity

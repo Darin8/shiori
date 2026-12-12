@@ -142,6 +142,8 @@ class CaptureService : Service() {
 
     private fun setUp(code: Int, data: Intent) {
         release()
+        val backlog = container.backlog
+        gameAudio.onStopping = backlog::flushAudio
         val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val mp = mpm.getMediaProjection(code, data)
         if (mp == null) { Log.w(LOG_TAG, "no projection"); stopSelf(); return }

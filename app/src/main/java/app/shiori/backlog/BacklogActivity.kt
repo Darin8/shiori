@@ -1,0 +1,55 @@
+package app.shiori.backlog
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import app.shiori.anki.AnkiAddFlow
+import app.shiori.audio.MediaClipPlayer
+import app.shiori.backlog.ui.BacklogHost
+import app.shiori.backlog.ui.BacklogScreen
+import app.shiori.container
+import app.shiori.ui.SumiTheme
+import java.io.File
+
+/** The lines the game showed during a session, to read and mine for Anki cards afterwards. */
+class BacklogActivity : ComponentActivity() {
+    private val player = MediaClipPlayer()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val container = application.container
+        val backlog = container.backlog
+        val anki = AnkiAddFlow(container.exporter)
+        val cards = BacklogCards(
+            anki,
+            screenshot = { backlog.screenshot(it, Int.MAX_VALUE) },
+            voiceCopy = { backlog.audioCopy(it, File(cacheDir, "share")) },
+        )
+        val host = BacklogHost(
+            entries = backlog.entries,
+            clear = backlog::clear,
+            screenshot = backlog::screenshot,
+            audioBytes = backlog::audioBytes,
+            lookup = { text, index -> container.lookup.at(text, index) },
+            ankiState = anki::state,
+            ankiAdd = cards::add,
+            audio = container.wordAudio,
+            known = container.knownWords,
+            player = player,
+        )
+        setContent { SumiTheme { BacklogScreen(host, onBack = ::finish) } }
+    }
+
+    override fun onDestroy() {
+        player.stop()
+        super.onDestroy()
+    }
+
+    companion object {
+        fun open(context: Context) = context.startActivity(Intent(context, BacklogActivity::class.java))
+    }
+}

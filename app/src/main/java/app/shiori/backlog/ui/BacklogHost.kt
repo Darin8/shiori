@@ -1,0 +1,27 @@
+package app.shiori.backlog.ui
+
+import android.graphics.Bitmap
+import app.shiori.anki.KnownWords
+import app.shiori.audio.ClipPlayer
+import app.shiori.audio.WordAudio
+import app.shiori.backlog.BacklogEntry
+import app.shiori.dict.LookupResult
+import app.shiori.overlay.AddState
+import kotlinx.coroutines.flow.StateFlow
+
+/** What the Backlog screen needs from its activity. [lookup] blocks, so the screen runs it on Dispatchers.IO; the suspend functions are main-safe. */
+class BacklogHost(
+    val entries: StateFlow<List<BacklogEntry>>,
+    val clear: () -> Unit,
+    /** The entry's screenshot scaled to at most the given width in px. */
+    val screenshot: suspend (BacklogEntry, Int) -> Bitmap?,
+    val audioBytes: suspend (BacklogEntry) -> ByteArray?,
+    /** The dictionary entries for the word starting at the index in the text. */
+    val lookup: (text: String, index: Int) -> List<LookupResult>,
+    val ankiState: suspend (LookupResult) -> Pair<AddState, String?>,
+    /** Adds the word with the entry's sentence, screenshot and voice; the index is where the word starts in the entry's text. */
+    val ankiAdd: suspend (LookupResult, BacklogEntry, Int) -> Boolean,
+    val audio: WordAudio,
+    val known: KnownWords,
+    val player: ClipPlayer,
+)

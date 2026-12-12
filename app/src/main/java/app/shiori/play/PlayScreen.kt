@@ -3,6 +3,7 @@ package app.shiori.play
 import app.shiori.SetupUi
 import app.shiori.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,11 +64,12 @@ class PlayActions(
     val onHotkey: () -> Unit,
     val onAllowAccessibility: () -> Unit,
     val onAddDictionary: () -> Unit,
+    val onBacklog: () -> Unit,
 )
 
 /** The Play destination: session card, how OCR is triggered, hotkey and region, and what is still missing. */
 @Composable
-fun PlayScreen(s: SetupUi, actions: PlayActions) {
+fun PlayScreen(s: SetupUi, actions: PlayActions, backlogCount: Int) {
     val margin = screenMargin()
     Scaffold(topBar = { ScreenTopBar("Play") }, contentWindowInsets = LocalContentInsets.current) { inner ->
         Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.TopCenter) {
@@ -80,6 +82,7 @@ fun PlayScreen(s: SetupUi, actions: PlayActions) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 SessionCard(s, actions)
+                BacklogRow(backlogCount, actions.onBacklog)
                 val missing = s.status.missing()
                 if (missing.isNotEmpty()) SetupChecklist(missing, actions)
                 PlaySettings(s, actions)
@@ -118,6 +121,32 @@ private fun SessionCard(s: SetupUi, actions: PlayActions) {
     }
     // Gamepad users land on the main action first.
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+@Composable
+private fun BacklogRow(count: Int, onClick: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        ListItem(
+            headlineContent = { Text("Backlog") },
+            supportingContent = {
+                Text(
+                    when (count) {
+                        0 -> "Lines from the game appear here"
+                        1 -> "1 line"
+                        else -> "$count lines"
+                    },
+                )
+            },
+            trailingContent = {
+                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.focusRing(MaterialTheme.shapes.medium).clickable(onClick = onClick),
+        )
+    }
 }
 
 @Composable

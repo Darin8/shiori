@@ -92,6 +92,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             region = { pkg -> pkg?.let { loadRegions(prefs, it) } ?: emptyList() },
             onFrame = { bmp, pkg -> if (prefs.getBoolean(AppPrefs.SAVE_FRAMES, true)) saveFrame(bmp, pkg) },
             onCaptured = { bmp, pkg -> container.captureFrames.latest = CapturedFrame(bmp, pkg) },
+            onLines = { bmp, lines, _ -> container.backlog.add(bmp, lines.map { it.text }) },
             cost = DeviceProbes.costMeter(this),
             onGame = { gate.setGame(it) },
             hidden = { gate.hidden },

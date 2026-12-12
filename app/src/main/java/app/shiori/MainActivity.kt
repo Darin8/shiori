@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import app.shiori.anki.AnkiAddFlow
 import app.shiori.anki.AnkiExporter
+import app.shiori.backlog.BacklogActivity
 import app.shiori.dict.ui.DictionaryHost
 import app.shiori.dict.ui.DictionaryScreen
 import app.shiori.overlay.RegionActivity
@@ -68,6 +69,7 @@ import app.shiori.ui.WindowBreakpoints
 import app.shiori.ui.windowWidthDp
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -319,7 +321,9 @@ class MainActivity : ComponentActivity() {
                 settingsPage = SettingsPage.Dictionaries
                 select(Dest.Settings)
             },
+            onBacklog = { BacklogActivity.open(this) },
         )
+        val backlogCount by container.backlog.entries.collectAsStateWithLifecycle()
         val host = SettingsHost(
             dictionaries = container.dictionaries,
             downloads = container.downloads,
@@ -378,7 +382,7 @@ class MainActivity : ComponentActivity() {
                         ReaderActivity.open(this@MainActivity, it.id)
                     }
                     Dest.Dictionary -> DictionaryScreen(dictionary, dictFocus) { dictFocus = false }
-                    Dest.Play -> PlayScreen(s, play)
+                    Dest.Play -> PlayScreen(s, play, backlogCount.size)
                     Dest.Settings -> SettingsScreen(s, dictCount, host, settingsPage) { settingsPage = it }
                 }
             }
