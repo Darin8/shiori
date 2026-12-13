@@ -25,6 +25,8 @@ class BacklogPicksTest {
 
     @Test fun `a pick of a line that is gone is left out`() {
         assertEquals("すべて順調です", pickedText(listOf(Pick(9, 0, 3), Pick(2, 0, 7)), listOf(newer)))
+        // The entry's text was replaced by a shorter read since it was picked.
+        assertEquals("", pickedText(listOf(Pick(2, 0, 20)), listOf(newer)))
     }
 
     @Test fun `words are found left to right, unknown characters skipped`() {

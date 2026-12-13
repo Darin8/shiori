@@ -15,11 +15,12 @@ fun togglePick(picks: List<Pick>, entry: BacklogEntry, index: Int): List<Pick> {
 
 /**
  * The picked sentences in the order the game showed them (entry ids grow with time), each trimmed: sentences of one
- * entry joined directly, entries by a line break.
+ * entry joined directly, entries by a line break. A pick that no longer fits its entry (the line is gone, or a later
+ * read shortened it) is left out.
  */
 fun pickedText(picks: List<Pick>, entries: List<BacklogEntry>): String {
     val texts = entries.associate { it.id to it.text }
-    return picks.filter { texts[it.entryId] != null }
+    return picks.filter { p -> texts[p.entryId]?.let { p.end <= it.length } == true }
         .sortedWith(compareBy({ it.entryId }, { it.start }))
         .groupBy { it.entryId }
         .map { (id, ps) -> ps.joinToString("") { texts.getValue(id).substring(it.start, it.end).trim() } }

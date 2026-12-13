@@ -286,7 +286,6 @@ private fun BacklogList(
 ) {
     // One voice plays at a time; the list knows which, so only that card shows its progress.
     var playingId by remember { mutableStateOf<Long?>(null) }
-    DisposableEffect(host) { onDispose { host.player.stop() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "hint") {
             Text(
