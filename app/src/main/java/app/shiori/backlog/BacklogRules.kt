@@ -8,11 +8,23 @@ import app.shiori.layout.isKanjiChar
 enum class Verdict { SKIP, ADD, UPDATE_NEWEST, SAME_AS_NEWEST }
 
 /**
- * The pass's OCR lines, each trimmed, joined with newlines in the order given; blank lines and lines that aren't mostly
- * Japanese (a logo, the status bar's clock and battery) are dropped.
+ * The pass's OCR lines, each trimmed, joined with newlines in the order given. Dropped: blank lines, lines that aren't
+ * mostly Japanese (a logo, the status bar's clock and battery), and a line found whole inside another line of the pass
+ * (the detector sometimes returns part of a line a second time).
  */
-fun entryText(lines: List<String>): String =
-    lines.map { it.trim() }.filter { it.isNotEmpty() && isJapaneseLine(textKey(it)) }.joinToString("\n")
+fun entryText(lines: List<String>): String {
+    val kept = lines.map { it.trim() }.filter { it.isNotEmpty() && isJapaneseLine(textKey(it)) }
+    return kept.filterIndexed { i, l ->
+        val k = textKey(l)
+        k.length < MIN_REPEAT_LENGTH || kept.indices.none { j ->
+            val other = textKey(kept[j])
+            j != i && other.contains(k) && (other.length > k.length || j < i)
+        }
+    }.joinToString("\n")
+}
+
+/** A line this long found inside another line of the same pass is a second read of it, not a line of its own. */
+private const val MIN_REPEAT_LENGTH = 4
 
 /** The text with all whitespace removed: what two passes are compared on. */
 fun textKey(text: String): String = text.filterNot { it.isWhitespace() }

@@ -133,4 +133,12 @@ class BacklogRulesTest {
         assertTrue(sameLine(a, b))
         assertEquals(Verdict.SAME_AS_NEWEST, judge(key("昨TKOSMOSです"), listOf(key("略新KOSーMOSです"))))
     }
+
+    @Test fun `part of a line read a second time in the same pass is dropped`() {
+        assertEquals(
+            "アレン君\n前回の続き手順277から始めてちょうだい",
+            entryText(listOf("アレン君", "前回の続き手順277から始めてちょうだい", "手順277から始めてちょうだい")),
+        )
+        assertEquals("はい\nはい、そうです", entryText(listOf("はい", "はい、そうです")))
+    }
 }
