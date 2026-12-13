@@ -12,6 +12,7 @@ import app.shiori.audio.WordAudio
 import app.shiori.backlog.Backlog
 import app.shiori.book.Library
 import app.shiori.book.LibraryRepository
+import app.shiori.capture.AacDecoder
 import app.shiori.capture.CaptureService
 import app.shiori.capture.CapturedFrameHolder
 import app.shiori.capture.SileroSpeechDetector
@@ -72,7 +73,7 @@ class AppContainer(private val app: Application) {
     val captureFrames = CapturedFrameHolder()
     val backlog by lazy {
         Backlog(
-            File(app.filesDir, "backlog"), scope, voiceClips::encodeLine,
+            File(app.filesDir, "backlog"), scope, voiceClips::encodeLine, voiceClips::encodeAll, AacDecoder::decode,
             audio = { CaptureService.instance?.gameAudio?.takeIf { it.recording } },
         )
     }

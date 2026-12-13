@@ -1,10 +1,12 @@
 package app.shiori.backlog
 
 import android.graphics.Bitmap
+import app.shiori.capture.DecodedPcm
 import app.shiori.capture.LineOnset
 import app.shiori.capture.PcmSource
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -13,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,6 +48,8 @@ class BacklogTest {
 
     private val encoded = mutableListOf<Encoded>()
     private var silent = false
+    private var failClip = false
+    private val sounds = mutableMapOf<String, DecodedPcm>()
     private val shots = mutableListOf<String>()
     private var source: FakeSource? = null
 
@@ -52,9 +57,16 @@ class BacklogTest {
         dir, backgroundScope, audio = { source },
         encodeVoice = { pcm, rate, onset, out ->
             encoded += Encoded(pcm.size, rate, onset)
-            if (!silent) out.writeText("m4a")
-            !silent
+            if (silent) null else {
+                out.writeText("m4a")
+                if (pcm.size > 1000) 500 until pcm.size - 500 else pcm.indices
+            }
         },
+        encodeClip = { pcm, rate, out ->
+            sounds[out.name] = DecodedPcm(pcm, rate)
+            if (failClip) false else { out.writeText("m4a"); true }
+        },
+        decode = { f -> if (f.exists()) sounds[f.name] else null },
         writeScreenshot = { _, f -> f.writeText("jpg"); shots += f.name },
         io = StandardTestDispatcher(testScheduler),
         now = { 1_000_000 + currentTime },
@@ -254,7 +266,7 @@ class BacklogTest {
         b.flushAudio(src); runCurrent()
         assertEquals(1, encoded.size)
         assertFalse(b.entries.value.single().hasAudio)
-        assertFalse(files().any { it.endsWith(".m4a") })
+        assertFalse(files().any { it.endsWith(".m4a") && !it.endsWith(".span.m4a") })
     }
 
     @Test fun `without a recording a line has no clip`() = runTest {
@@ -299,5 +311,127 @@ class BacklogTest {
         // One clip: onset from the first read (detected at 2000, span from 1500), cut off where the next line could appear (3500).
         val e = encoded.single()
         assertEquals(LineOnset(from = 0, to = 1000, cutOff = 2000), e.onset)
+    }
+
+    /** One line cut on flush: a 3500-sample span (1500 until 5000) with the fake's clip at 500 until 3000. */
+    private fun TestScope.cutOneLine(): Pair<Backlog, BacklogEntry> {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        src.position = 2000; b.offer("一行目です"); runCurrent()
+        src.position = 5000; b.flushAudio(src); runCurrent()
+        return b to b.entries.value.single()
+    }
+
+    @Test fun `the sound around a line is kept as its span with the clip's place in it`() = runTest {
+        val (_, e) = cutOneLine()
+        assertTrue(e.hasSpan)
+        assertEquals(500L, e.clipFromMs)
+        assertEquals(3000L, e.clipToMs)
+        assertEquals(e.clipFromMs, e.autoFromMs)
+        assertEquals(e.clipToMs, e.autoToMs)
+        assertEquals(3500, sounds["${e.id}.span.m4a"]!!.pcm.size)
+        assertTrue(File(dir, "${e.id}.span.m4a").exists())
+    }
+
+    @Test fun `a window without a voice still keeps its span`() = runTest {
+        silent = true
+        val (_, e) = cutOneLine()
+        assertFalse(e.hasAudio)
+        assertTrue(e.hasSpan)
+        assertNull(e.clipFromMs)
+        assertTrue(File(dir, "${e.id}.span.m4a").exists())
+    }
+
+    @Test fun `a span is deleted with its entry on clear`() = runTest {
+        val (b, _) = cutOneLine()
+        b.clear(); runCurrent()
+        assertEquals(setOf("index.json"), files())
+    }
+
+    @Test fun `the span of an entry past the cap is deleted`() = runTest {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        repeat(102) {
+            src.position += 2000; b.offer("行${it}です"); runCurrent()
+            src.position += 2000; b.flushAudio(src); runCurrent()
+        }
+        val kept = b.entries.value.flatMap { listOf("${it.id}.jpg", "${it.id}.m4a", "${it.id}.span.m4a") }.toSet()
+        assertEquals(100, b.entries.value.size)
+        assertEquals(kept + "index.json", files())
+    }
+
+    @Test fun `spans no entry owns are swept and a missing span is forgotten when the backlog is read`() = runTest {
+        val (_, e) = cutOneLine()
+        File(dir, "77.span.m4a").writeText("x")
+        File(dir, "${e.id}.span.m4a").delete()
+        val again = backlog(); runCurrent()
+        assertFalse(File(dir, "77.span.m4a").exists())
+        val reread = again.entries.value.single()
+        assertFalse(reread.hasSpan)
+        assertNull(reread.clipFromMs)
+        assertTrue(reread.hasAudio)
+    }
+
+    @Test fun `loadSpan gives the sound with the saved and the automatic range`() = runTest {
+        val (b, e) = cutOneLine()
+        val span = b.loadSpan(e.id)!!
+        assertEquals(3500, span.pcm.size)
+        assertEquals(1000, span.sampleRate)
+        assertEquals(500 to 3000, span.from to span.to)
+        assertEquals(500 to 3000, span.autoFrom to span.autoTo)
+    }
+
+    @Test fun `without a clip the range is the middle three seconds and there is no automatic cut`() = runTest {
+        silent = true
+        val (b, e) = cutOneLine()
+        val span = b.loadSpan(e.id)!!
+        assertEquals(250 to 3250, span.from to span.to)
+        assertNull(span.autoFrom)
+    }
+
+    @Test fun `saving a clip re-encodes that part of the span and keeps the automatic cut`() = runTest {
+        val (b, e) = cutOneLine()
+        var saved = false
+        launch { saved = b.saveClip(e.id, 1000, 2200) }
+        runCurrent()
+        assertTrue(saved)
+        val now = b.entries.value.single()
+        assertEquals(1000L, now.clipFromMs)
+        assertEquals(2200L, now.clipToMs)
+        assertEquals(500L, now.autoFromMs)
+        assertEquals(1200, sounds["${e.id}.m4a.tmp"]!!.pcm.size)
+        assertEquals(now, backlog().also { runCurrent() }.entries.value.single())
+        assertFalse(files().any { it.endsWith(".tmp") })
+    }
+
+    @Test fun `saving a clip makes a clip where none was found`() = runTest {
+        silent = true
+        val (b, e) = cutOneLine()
+        assertFalse(e.hasAudio)
+        var saved = false
+        launch { saved = b.saveClip(e.id, 0, 1000) }
+        runCurrent()
+        assertTrue(saved)
+        assertTrue(b.entries.value.single().hasAudio)
+        assertTrue(File(dir, "${e.id}.m4a").exists())
+    }
+
+    @Test fun `a clip that can't be saved leaves the entry as it was`() = runTest {
+        val (b, e) = cutOneLine()
+        failClip = true
+        var failed = true
+        launch { failed = b.saveClip(e.id, 1000, 2000) }
+        runCurrent()
+        assertFalse(failed)
+        assertEquals(e, b.entries.value.single())
+        failClip = false
+        var empty = true
+        launch { empty = b.saveClip(e.id, 5, 5) }
+        runCurrent()
+        assertFalse(empty)
+        var unknown = true
+        launch { unknown = b.saveClip(1, 0, 100) }
+        runCurrent()
+        assertFalse(unknown)
     }
 }

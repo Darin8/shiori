@@ -40,6 +40,8 @@ class BacklogActivity : ComponentActivity() {
             clear = backlog::clear,
             screenshot = backlog::screenshot,
             audioBytes = backlog::audioBytes,
+            loadSpan = backlog::loadSpan,
+            saveClip = backlog::saveClip,
             lookup = { text, index -> container.lookup.at(text, index) },
             hasDictionary = { container.dictionaryDb.enabledDictionaries().isNotEmpty() },
             recordsAudio = recordsAudio.asStateFlow(),
@@ -56,6 +58,11 @@ class BacklogActivity : ComponentActivity() {
         super.onResume()
         recordsAudio.value = application.container.prefs.getBoolean(AppPrefs.GAME_AUDIO, false) &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun onStop() {
+        player.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {

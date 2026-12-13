@@ -4,9 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import app.shiori.LOG_TAG
+import app.shiori.capture.DecodedPcm
 import app.shiori.capture.LineOnset
 import app.shiori.capture.PcmSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,12 +33,18 @@ import java.nio.file.StandardCopyOption
  * A clip is the line's own voice: the speech that starts between the pass before the line was seen and the pass that saw it,
  * through to where that speech ends, but not the voice of the next line (see [pickLineClip]). It is cut once the next line
  * has been seen and its speech has had time to end, [CLIP_TIMEOUT_MS] after the line was seen, or when the recording stops
- * ([flushAudio]); [audio] gives the recording while there is one.
+ * ([flushAudio]); [audio] gives the recording while there is one. The whole of the sound the cut looked at is kept as the
+ * entry's span, so the clip can be re-cut by hand ([loadSpan], [saveClip]).
+ *
+ * [encodeVoice] picks the voice in a span, writes it to the file and returns the samples it took (null: none, no file).
+ * [encodeClip] writes all of the given sound; [decode] reads such a file back. All three block.
  */
 class Backlog(
     private val dir: File,
     private val scope: CoroutineScope,
-    private val encodeVoice: (pcm: ShortArray, sampleRate: Int, onset: LineOnset, out: File) -> Boolean,
+    private val encodeVoice: (pcm: ShortArray, sampleRate: Int, onset: LineOnset, out: File) -> IntRange?,
+    private val encodeClip: (pcm: ShortArray, sampleRate: Int, out: File) -> Boolean,
+    private val decode: (File) -> DecodedPcm?,
     private val audio: () -> PcmSource? = { null },
     private val writeScreenshot: (Bitmap, File) -> Unit = ::writeJpeg,
     private val io: CoroutineDispatcher = Dispatchers.IO,
@@ -45,7 +53,8 @@ class Backlog(
     private sealed interface Command {
         class Add(val frame: Bitmap, val text: String, val position: Long?) : Command
         class Pass(val position: Long) : Command
-        class AttachAudio(val id: Long) : Command
+        class AttachClip(val id: Long, val hasAudio: Boolean, val hasSpan: Boolean, val fromMs: Long?, val toMs: Long?) : Command
+        class SaveClip(val id: Long, val fromSample: Int, val toSample: Int, val done: CompletableDeferred<Boolean>) : Command
         data object Clear : Command
     }
 
@@ -126,6 +135,22 @@ class Backlog(
         }
     }
 
+    /** The kept sound around the line [id], decoded; null when it has none or it can't be read. */
+    suspend fun loadSpan(id: Long): ClipSpan? = withContext(io) {
+        val entry = _entries.value.firstOrNull { it.id == id && it.hasSpan } ?: return@withContext null
+        decode(spanFile(id))?.let { ClipSpan.of(it.pcm, it.sampleRate, entry) }
+    }
+
+    /**
+     * Makes samples [fromSample] until [toSample] of the span of [id] its voice clip, queued behind the cuts in progress.
+     * False when the entry or its span is gone, the range is empty or encoding fails.
+     */
+    suspend fun saveClip(id: Long, fromSample: Int, toSample: Int): Boolean {
+        val done = CompletableDeferred<Boolean>()
+        commands.send(Command.SaveClip(id, fromSample, toSample, done))
+        return done.await()
+    }
+
     /** A copy of the voice clip of [entry] in [target], for a consumer that deletes what it is given; null when none. */
     suspend fun audioCopy(entry: BacklogEntry, target: File): File? = withContext(io) {
         if (!entry.hasAudio) return@withContext null
@@ -141,12 +166,14 @@ class Backlog(
 
     private fun shotFile(id: Long) = File(dir, "$id.jpg")
     private fun audioFile(id: Long) = File(dir, "$id.m4a")
+    private fun spanFile(id: Long) = File(dir, "$id.span.m4a")
 
     private fun handle(c: Command) {
         when (c) {
             is Command.Add -> handleAdd(c.frame, c.text, c.position)
             is Command.Pass -> windows.pass(c.position)
-            is Command.AttachAudio -> handleAttach(c.id)
+            is Command.AttachClip -> handleAttach(c)
+            is Command.SaveClip -> handleSave(c)
             Command.Clear -> handleClear()
         }
     }
@@ -194,13 +221,45 @@ class Backlog(
         }
     }
 
-    private fun handleAttach(id: Long) {
+    private fun handleAttach(c: Command.AttachClip) {
         val kept = _entries.value
-        if (kept.none { it.id == id }) {
-            audioFile(id).delete()
+        if (kept.none { it.id == c.id }) {
+            deleteFiles(c.id)
             return
         }
-        publish(kept.map { if (it.id == id) it.copy(hasAudio = true) else it })
+        val from = c.fromMs.takeIf { c.hasSpan }
+        val to = c.toMs.takeIf { c.hasSpan }
+        publish(kept.map {
+            if (it.id == c.id) it.copy(hasAudio = c.hasAudio, hasSpan = c.hasSpan, clipFromMs = from, clipToMs = to, autoFromMs = from, autoToMs = to) else it
+        })
+    }
+
+    private fun handleSave(c: Command.SaveClip) {
+        var saved = false
+        try {
+            saved = saveClipNow(c)
+        } finally {
+            c.done.complete(saved)
+        }
+    }
+
+    private fun saveClipNow(c: Command.SaveClip): Boolean {
+        val kept = _entries.value
+        if (kept.none { it.id == c.id && it.hasSpan }) return false
+        val span = decode(spanFile(c.id)) ?: return false
+        val from = c.fromSample.coerceIn(0, span.pcm.size)
+        val to = c.toSample.coerceIn(0, span.pcm.size)
+        if (to <= from) return false
+        val tmp = File(dir, "${c.id}.m4a.tmp")
+        if (!encodeClip(span.pcm.copyOfRange(from, to), span.sampleRate, tmp)) {
+            tmp.delete()
+            return false
+        }
+        Files.move(tmp.toPath(), audioFile(c.id).toPath(), StandardCopyOption.REPLACE_EXISTING)
+        val fromMs = from * 1000L / span.sampleRate
+        val toMs = to * 1000L / span.sampleRate
+        publish(kept.map { if (it.id == c.id) it.copy(hasAudio = true, clipFromMs = fromMs, clipToMs = toMs) else it })
+        return true
     }
 
     private fun startReadings(id: Long, text: String) {
@@ -246,9 +305,21 @@ class Backlog(
             to = (window.detect + source.msToSamples(TRAIL_MS) - start).toInt(),
             cutOff = window.cutOff?.let { (it - start).toInt() },
         )
+        val rate = source.sampleRate
         scope.launch(io) {
-            val file = audioFile(window.entryId)
-            if (encodeVoice(pcm, source.sampleRate, onset, file)) commands.trySend(Command.AttachAudio(window.entryId)) else file.delete()
+            val clipFile = audioFile(window.entryId)
+            val picked = encodeVoice(pcm, rate, onset, clipFile)
+            if (picked == null) clipFile.delete()
+            // The span keeps the newest SPAN_KEEP_MS; offsets are measured from where it starts.
+            val dropped = (pcm.size - (SPAN_KEEP_MS * rate / 1000).toInt()).coerceAtLeast(0)
+            val spanFile = spanFile(window.entryId)
+            val hasSpan = encodeClip(pcm.copyOfRange(dropped, pcm.size), rate, spanFile)
+            if (!hasSpan) spanFile.delete()
+            if (picked == null && !hasSpan) return@launch
+            val fromMs = picked?.let { maxOf(0L, (it.first - dropped) * 1000L / rate) }
+            val toMs = picked?.let { (it.last + 1 - dropped) * 1000L / rate }
+            val inSpan = toMs != null && toMs > 0
+            commands.trySend(Command.AttachClip(window.entryId, picked != null, hasSpan, fromMs.takeIf { inSpan }, toMs.takeIf { inSpan }))
         }
     }
 
@@ -265,6 +336,7 @@ class Backlog(
     private fun deleteFiles(id: Long) {
         shotFile(id).delete()
         audioFile(id).delete()
+        spanFile(id).delete()
     }
 
     private fun save(list: List<BacklogEntry>) {
@@ -288,8 +360,11 @@ class Backlog(
         }
         val kept = saved.filter { shotFile(it.id).exists() }
             .map { if (it.hasAudio && !audioFile(it.id).exists()) it.copy(hasAudio = false) else it }
+            .map { if (it.hasSpan && !spanFile(it.id).exists()) it.copy(hasSpan = false, clipFromMs = null, clipToMs = null, autoFromMs = null, autoToMs = null) else it }
             .take(MAX_ENTRIES)
-        val owned = kept.flatMap { e -> listOfNotNull(shotFile(e.id).name, if (e.hasAudio) audioFile(e.id).name else null) } + INDEX
+        val owned = kept.flatMap { e ->
+            listOfNotNull(shotFile(e.id).name, if (e.hasAudio) audioFile(e.id).name else null, if (e.hasSpan) spanFile(e.id).name else null)
+        } + INDEX
         dir.listFiles()?.filter { it.name !in owned }?.forEach { it.delete() }
         lastId = kept.maxOfOrNull { it.id } ?: 0
         _entries.value = kept
@@ -307,6 +382,8 @@ class Backlog(
         private const val MAX_SPAN_MS = 12_000L + TRAIL_MS + 250L
         /** With no next line, the clip is cut this long after its line was seen. */
         private const val CLIP_TIMEOUT_MS = 15_000L
+        /** The sound kept around a line for adjusting its clip never runs longer than this. */
+        private const val SPAN_KEEP_MS = 20_000L
         private const val INDEX = "index.json"
     }
 }

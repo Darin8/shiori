@@ -11,10 +11,10 @@ import java.io.IOException
  */
 class VoiceClips(private val detector: SpeechDetector) {
     /** The newest voice line of [pcm] (mono PCM16) as an .m4a at [out]; false, with no file left, when there is no speech or encoding fails. Blocking. */
-    fun encodeLatestLine(pcm: ShortArray, sampleRate: Int, out: File): Boolean = encode(pcm, sampleRate, out) { cutLatest(pcm, sampleRate) }
+    fun encodeLatestLine(pcm: ShortArray, sampleRate: Int, out: File): Boolean = encode(pcm, sampleRate, out) { cutLatest(pcm, sampleRate) } != null
 
-    /** The voice of the backlog line whose voice starts in [onset] within [pcm] as an .m4a at [out]; false, with no file left, when it has none or encoding fails. Blocking. */
-    fun encodeLine(pcm: ShortArray, sampleRate: Int, onset: LineOnset, out: File): Boolean =
+    /** The voice of the backlog line whose voice starts in [onset] within [pcm] as an .m4a at [out]; the samples it took, or null, with no file left, when it has none or encoding fails. Blocking. */
+    fun encodeLine(pcm: ShortArray, sampleRate: Int, onset: LineOnset, out: File): IntRange? =
         encode(pcm, sampleRate, out) { cutLine(pcm, sampleRate, onset) }
 
     internal fun cutLatest(pcm: ShortArray, sampleRate: Int): IntRange? {
@@ -42,17 +42,22 @@ class VoiceClips(private val detector: SpeechDetector) {
         return (from + r.first)..(from + r.last)
     }
 
-    private fun encode(pcm: ShortArray, sampleRate: Int, out: File, pick: () -> IntRange?): Boolean {
-        val range = pick() ?: return false
-        return try {
-            AacEncoder.encode(pcm.copyOfRange(range.first, range.last + 1), sampleRate, out)
-            true
-        } catch (e: IOException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
-        } catch (e: IllegalStateException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
-        } catch (e: IllegalArgumentException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
-        }
+    private fun encode(pcm: ShortArray, sampleRate: Int, out: File, pick: () -> IntRange?): IntRange? {
+        val range = pick() ?: return null
+        return if (write(pcm.copyOfRange(range.first, range.last + 1), sampleRate, out)) range else null
+    }
+
+    /** All of [pcm] as an .m4a at [out]; false, with no file left, when encoding fails. Blocking. */
+    fun encodeAll(pcm: ShortArray, sampleRate: Int, out: File): Boolean = write(pcm, sampleRate, out)
+
+    private fun write(pcm: ShortArray, sampleRate: Int, out: File): Boolean = try {
+        AacEncoder.encode(pcm, sampleRate, out)
+        true
+    } catch (e: IOException) {
+        Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
+    } catch (e: IllegalStateException) {
+        Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
+    } catch (e: IllegalArgumentException) {
+        Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
     }
 }

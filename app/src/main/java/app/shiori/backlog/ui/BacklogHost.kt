@@ -5,6 +5,7 @@ import app.shiori.anki.KnownWords
 import app.shiori.audio.ClipPlayer
 import app.shiori.audio.WordAudio
 import app.shiori.backlog.BacklogEntry
+import app.shiori.backlog.ClipSpan
 import app.shiori.dict.LookupResult
 import app.shiori.overlay.AddState
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,10 @@ class BacklogHost(
     /** The entry's screenshot scaled to at most the given width in px. */
     val screenshot: suspend (BacklogEntry, Int) -> Bitmap?,
     val audioBytes: suspend (BacklogEntry) -> ByteArray?,
+    /** The kept sound around the line with the given id, for adjusting its clip; null when it can't be read. */
+    val loadSpan: suspend (Long) -> ClipSpan?,
+    /** Makes the given sample range of the line's span its voice clip; false when that failed. */
+    val saveClip: suspend (id: Long, fromSample: Int, toSample: Int) -> Boolean,
     /** The dictionary entries for the word starting at the index in the text. */
     val lookup: (text: String, index: Int) -> List<LookupResult>,
     /** Whether at least one dictionary is imported and enabled. */

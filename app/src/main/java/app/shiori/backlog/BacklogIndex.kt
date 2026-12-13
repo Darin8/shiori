@@ -22,6 +22,11 @@ object BacklogIndex {
                 put("createdAt", e.createdAt)
                 put("updatedAt", e.updatedAt)
                 put("audio", e.hasAudio)
+                put("span", e.hasSpan)
+                e.clipFromMs?.let { put("clipFrom", it) }
+                e.clipToMs?.let { put("clipTo", it) }
+                e.autoFromMs?.let { put("autoFrom", it) }
+                e.autoToMs?.let { put("autoTo", it) }
             }
         },
     ).toString()
@@ -36,6 +41,8 @@ object BacklogIndex {
             BacklogEntry(
                 id, text, created, o.long("updatedAt") ?: created,
                 (o["audio"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                (o["span"] as? JsonPrimitive)?.booleanOrNull ?: false,
+                o.long("clipFrom"), o.long("clipTo"), o.long("autoFrom"), o.long("autoTo"),
             )
         }
     } catch (e: SerializationException) {

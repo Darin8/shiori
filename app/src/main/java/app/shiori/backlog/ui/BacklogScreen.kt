@@ -244,9 +244,11 @@ private fun BacklogCard(
 ) {
     val scope = rememberCoroutineScope()
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var adjusting by rememberSaveable(entry.id) { mutableStateOf(false) }
     val highlight = MaterialTheme.colorScheme.primaryContainer
     val text = remember(entry.text, highlightStart, highlightLength, highlight) { highlighted(entry.text, highlightStart, highlightLength, highlight) }
     val maxImageHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.4f).toDp() }
+    if (adjusting) ClipSheet(host, entry) { adjusting = false }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val gap = 12.dp
@@ -261,11 +263,19 @@ private fun BacklogCard(
                             .clickable(onClickLabel = "View full screen", onClick = onOpenScreenshot),
                         ContentScale.Fit,
                     )
-                    if (entry.hasAudio) {
-                        IconButton(
-                            onClick = { scope.launch { host.audioBytes(entry)?.let { host.player.play(it) } } },
-                            modifier = Modifier.focusRing(CircleShape),
-                        ) { Icon(painterResource(R.drawable.ic_volume_up), contentDescription = "Play voice") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (entry.hasAudio) {
+                            IconButton(
+                                onClick = { scope.launch { host.audioBytes(entry)?.let { host.player.play(it) } } },
+                                modifier = Modifier.focusRing(CircleShape),
+                            ) { Icon(painterResource(R.drawable.ic_volume_up), contentDescription = "Play voice") }
+                        }
+                        if (entry.hasSpan) {
+                            IconButton(
+                                onClick = { host.player.stop(); adjusting = true },
+                                modifier = Modifier.focusRing(CircleShape),
+                            ) { Icon(painterResource(R.drawable.ic_content_cut), contentDescription = "Adjust clip") }
+                        }
                     }
                 }
                 Text(
