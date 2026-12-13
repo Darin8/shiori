@@ -105,16 +105,3 @@ suspend fun importDownloaded(file: File, db: DictionaryDb): String =
             file.delete()
         }
     }
-
-/** Downloads then imports [r]; [onImporting] fires between the two. Returns the installed title. */
-suspend fun downloadAndImport(
-    r: RecommendedDictionary,
-    cacheDir: File,
-    db: () -> DictionaryDb,
-    onProgress: (done: Long, total: Long) -> Unit,
-    onImporting: () -> Unit,
-): String {
-    val file = downloadToCache(r.url, cacheDir, onProgress)
-    onImporting()
-    return importDownloaded(file, db())
-}

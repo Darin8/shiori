@@ -66,12 +66,9 @@ class DictionaryDownloadTest {
 
     @Test fun `downloads, reports progress, and imports`() = runBlocking {
         val seen = mutableListOf<Pair<Long, Long>>()
-        var importing = false
-        val r = RECOMMENDED_DICTIONARIES[0].copy(url = "$base/ok")
-        val title = downloadAndImport(r, cache, { db }, { d, t -> seen += d to t }, { importing = true })
-        assertEquals("MiniJitendex", title)
-        assertTrue(importing)
+        val file = downloadToCache("$base/ok", cache) { d, t -> seen += d to t }
         assertEquals(zip.size.toLong() to zip.size.toLong(), seen.last())
+        assertEquals("MiniJitendex", importDownloaded(file, db))
         assertEquals(listOf("MiniJitendex"), db.dictionaries())
         assertEquals(0, cache.listFiles()!!.size)
     }
@@ -105,8 +102,8 @@ class DictionaryDownloadTest {
     }
 
     @Test fun `not a Yomitan zip is rejected and cleaned up`() = runBlocking {
-        val r = RECOMMENDED_DICTIONARIES[0].copy(url = "$base/junk")
-        try { downloadAndImport(r, cache, { db }, { _, _ -> }, {}); fail() } catch (e: DictionaryDownloadException) {
+        val file = downloadToCache("$base/junk", cache) { _, _ -> }
+        try { importDownloaded(file, db); fail() } catch (e: DictionaryDownloadException) {
             assertTrue(e.message!!.contains("isn't a Yomitan dictionary"))
         }
         assertTrue(db.dictionaries().isEmpty())

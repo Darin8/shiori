@@ -27,6 +27,9 @@ data class DictInfo(val title: String, val revision: String?, val enabled: Boole
 
 /** Yomitan dictionaries in SQLite. name = null gives an in-memory database. */
 class DictionaryDb(context: Context, name: String? = "dict.db") : Closeable, DictionaryStore, KanjiStore {
+    /** Held for the length of a dictionary import, so a manual and a downloaded import never overlap. */
+    val importLock = java.util.concurrent.locks.ReentrantLock()
+
     private val helper = object : SQLiteOpenHelper(context, name, null, 6) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(

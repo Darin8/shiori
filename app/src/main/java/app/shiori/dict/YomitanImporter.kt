@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteStatement
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
+import kotlin.concurrent.withLock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.DecodeSequenceMode
 import kotlinx.serialization.json.Json
@@ -24,10 +25,13 @@ private val KANJI_BANK = Regex("""kanji_bank_\d+\.json""")
 
 /**
  * Imports a Yomitan dictionary zip (format 3) and returns its title from index.json. The zip is spooled to a temp
- * file and bank files are parsed one at a time. Re-importing a title replaces its rows.
+ * file and bank files are parsed one at a time. Re-importing a title replaces its rows. Imports into one [db] run one
+ * at a time, whoever starts them.
  */
+fun importYomitanZip(zip: InputStream, db: DictionaryDb): String = db.importLock.withLock { importLocked(zip, db) }
+
 @OptIn(ExperimentalSerializationApi::class)
-fun importYomitanZip(zip: InputStream, db: DictionaryDb): String {
+private fun importLocked(zip: InputStream, db: DictionaryDb): String {
     val tmp = File.createTempFile("yomitan", ".zip")
     try {
         zip.use { input -> tmp.outputStream().use { input.copyTo(it) } }
