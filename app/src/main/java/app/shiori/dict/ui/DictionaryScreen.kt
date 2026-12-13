@@ -54,7 +54,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -96,11 +95,10 @@ private fun SearchHit.key() = "$expression\u0000$reading"
 /**
  * The Dictionary destination: a search field (Japanese, romaji or English), recent searches while it is empty, the
  * ranked results, and the full entry (the popup view of the overlay and reader) as a detail page, beside the list from
- * 840dp. [focusRequest] is set when the tab was opened from the navigation: the field takes focus (keyboard up) and
- * [onFocusHandled] clears it.
+ * 840dp. The keyboard comes up only when the search field is tapped.
  */
 @Composable
-fun DictionaryScreen(host: DictionaryHost, focusRequest: Boolean, onFocusHandled: () -> Unit) {
+fun DictionaryScreen(host: DictionaryHost) {
     val wide = windowWidthDp() >= WindowBreakpoints.TWO_PANE
     var query by rememberSaveable { mutableStateOf("") }
     var open by rememberSaveable(stateSaver = OpenEntrySaver) { mutableStateOf<OpenEntry?>(null) }
@@ -162,16 +160,6 @@ fun DictionaryScreen(host: DictionaryHost, focusRequest: Boolean, onFocusHandled
     val summaries = remember { mutableStateMapOf<String, HitSummary>() }
 
     val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(focusRequest) {
-        if (focusRequest) {
-            onFocusHandled()
-            if (open == null || wide) {
-                try { focus.requestFocus() } catch (e: IllegalStateException) { return@LaunchedEffect }
-                keyboard?.show()
-            }
-        }
-    }
     val focusManager = LocalFocusManager.current
 
     fun openEntry(hit: SearchHit) {

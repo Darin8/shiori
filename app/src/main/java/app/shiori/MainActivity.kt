@@ -120,7 +120,6 @@ class MainActivity : ComponentActivity() {
     private var dictCount by mutableIntStateOf(0)
     private var dest by mutableStateOf(Dest.Library)
     /** Set when the Dictionary tab is opened from the navigation: its search field takes focus once. */
-    private var dictFocus by mutableStateOf(false)
     private var shelfReload by mutableIntStateOf(0)
     /** A Settings page another component asked for; the screen takes it once. */
     private var requestedSettingsPage by mutableStateOf<SettingsPage?>(null)
@@ -367,7 +366,6 @@ class MainActivity : ComponentActivity() {
                         item(
                             selected = selected,
                             onClick = {
-                                if (d == Dest.Dictionary && dest != d) dictFocus = true
                                 select(d)
                             },
                             icon = { Icon(painterResource(if (selected) d.filled else d.icon), contentDescription = null) },
@@ -382,7 +380,7 @@ class MainActivity : ComponentActivity() {
                     Dest.Library -> LibraryScreen(library = container.libraryRepository, reloadKey = shelfReload) {
                         ReaderActivity.open(this@MainActivity, it.id)
                     }
-                    Dest.Dictionary -> DictionaryScreen(dictionary, dictFocus) { dictFocus = false }
+                    Dest.Dictionary -> DictionaryScreen(dictionary)
                     Dest.Play -> PlayScreen(s, play, backlogCount.size)
                     Dest.Settings -> SettingsScreen(s, dictCount, host, settingsPage) { settingsPage = it }
                 }
