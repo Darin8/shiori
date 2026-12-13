@@ -49,7 +49,7 @@ class AppContainer(private val app: Application) {
         Deinflector(app.assets.open("japanese-transforms.json").bufferedReader().use { it.readText() })
     }
     val lookup by lazy { Lookup(dictionaryDb, deinflector) }
-    val furigana by lazy { FuriganaReadings(lookup) { knownWords.words.value } }
+    val furigana by lazy { FuriganaReadings(lookup) }
     val dictSearch by lazy { DictSearch(dictionaryDb, deinflector) }
     val kanjiLookup by lazy { KanjiLookup(dictionaryDb) }
     /** Fills the English search index in the background after the database upgrade; resumes after a kill. */

@@ -1,6 +1,5 @@
 package app.shiori.overlay
 
-import app.shiori.anki.isKnownWord
 import app.shiori.backlog.MIN_MISSED_PART
 import app.shiori.backlog.sameLine
 import app.shiori.backlog.textKey
@@ -82,7 +81,7 @@ private const val LOOKAHEAD = 16
  * Reading runs for [text]: at each position that can start a word with kanji, [match] gives the longest dictionary
  * match, whose reading goes over the kanji only; the scan then continues after the match. Kana-only matches get nothing.
  */
-fun rubyRuns(text: String, isKnown: (HeadwordMatch) -> Boolean = { false }, match: (Int) -> HeadwordMatch?): List<RubyRun> {
+fun rubyRuns(text: String, match: (Int) -> HeadwordMatch?): List<RubyRun> {
     val runs = ArrayList<RubyRun>()
     var i = 0
     while (i < text.length) {
@@ -91,7 +90,7 @@ fun rubyRuns(text: String, isKnown: (HeadwordMatch) -> Boolean = { false }, matc
             i++
             continue
         }
-        if (!isKnown(m)) for (r in alignReading(m)) runs += RubyRun(i + r.start, i + r.end, r.reading)
+        for (r in alignReading(m)) runs += RubyRun(i + r.start, i + r.end, r.reading)
         i += m.matched.length
     }
     return runs
@@ -148,35 +147,25 @@ fun rubyTextSize(thickness: Float, extent: Float, length: Int, floor: Float): Fl
 }
 
 /**
- * Readings per line text, none for words in the known set. Lookups hit the dictionary database, so call [marksFor] off
- * the main thread; a line seen before is served from memory until the known set is replaced.
+ * Readings per line text, for every word with kanji. Lookups hit the dictionary database, so call [marksFor] off the
+ * main thread; a line seen before is served from memory.
  */
 class FuriganaReadings(
     private val headwordAt: (String, Int) -> HeadwordMatch?,
-    private val known: () -> Set<String> = { emptySet() },
     private val capacity: Int = 512,
 ) {
-    constructor(lookup: Lookup, known: () -> Set<String>) : this({ text, i ->
+    constructor(lookup: Lookup) : this({ text, i ->
         lookup.at(text, i).firstOrNull()?.let { HeadwordMatch(it.matched, it.entry.expression, it.entry.reading) }
-    }, known)
+    })
 
     private val cache = object : LinkedHashMap<String, List<RubyRun>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<RubyRun>>) = size > capacity
     }
-    private var cachedFor: Set<String> = emptySet()
 
     fun runs(text: String): List<RubyRun> {
-        val knownNow = known()
-        synchronized(cache) {
-            // The known set is replaced, never edited, so identity says whether the cached runs still fit it.
-            if (knownNow !== cachedFor) {
-                cache.clear()
-                cachedFor = knownNow
-            }
-            cache[text]
-        }?.let { return it }
-        val computed = rubyRuns(text, { isKnownWord(knownNow, it.expression, it.reading) }) { headwordAt(text, it) }
-        synchronized(cache) { if (knownNow === cachedFor) cache[text] = computed }
+        synchronized(cache) { cache[text] }?.let { return it }
+        val computed = rubyRuns(text) { headwordAt(text, it) }
+        synchronized(cache) { cache[text] = computed }
         return computed
     }
 
