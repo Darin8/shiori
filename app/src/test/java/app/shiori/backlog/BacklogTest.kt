@@ -150,12 +150,12 @@ class BacklogTest {
         src.position = 4000; b.offer("一行目です"); runCurrent()
         src.position = 5000; b.offer("二行目です"); runCurrent()
         assertTrue(encoded.isEmpty())
-        src.position = 5500
-        advanceTimeBy(500); runCurrent()
+        src.position = 7000
+        advanceTimeBy(2000); runCurrent()
         // The first line had no pass before it, so its voice starts within 0.5 s of its detection at 2000.
         val e = encoded.single()
         assertEquals(1000, e.rate)
-        assertEquals(4000, e.samples) // 1500 until 5500
+        assertEquals(5500, e.samples) // 1500 until 7000
         assertEquals(LineOnset(from = 0, to = 1000, cutOff = 2500), e.onset)
         val (second, first) = b.entries.value
         assertTrue(first.hasAudio)

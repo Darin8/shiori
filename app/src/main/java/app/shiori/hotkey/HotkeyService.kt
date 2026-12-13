@@ -58,6 +58,8 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     private val gate = OverlayGate()
     private val matcher = HotkeyMatcher(emptySet())
     internal val recorder = HotkeyRecorder()
+    /** The game-audio position when the current pass's frame was captured; passes run one at a time. */
+    @Volatile private var capturedAudioAt: Long? = null
     private lateinit var prefs: SharedPreferences
     private lateinit var ui: OverlayTapUi
     private lateinit var session: OcrSession
@@ -94,8 +96,13 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             sessionActive = { CaptureService.instance?.hasProjection == true },
             region = { pkg -> pkg?.let { loadRegions(prefs, it) } ?: emptyList() },
             onFrame = { bmp, pkg -> if (prefs.getBoolean(AppPrefs.SAVE_FRAMES, true)) saveFrame(bmp, pkg) },
-            onCaptured = { bmp, pkg -> container.captureFrames.latest = CapturedFrame(bmp, pkg) },
-            onLines = { bmp, lines, _ -> container.backlog.add(bmp, lines.map { it.text }) },
+            onCaptured = { bmp, pkg ->
+                container.captureFrames.latest = CapturedFrame(bmp, pkg)
+                capturedAudioAt = container.backlog.audioPosition()
+            },
+            onLines = { bmp, lines, pkg ->
+                if (keepsBacklog(pkg)) container.backlog.add(bmp, lines.map { it.text }, capturedAudioAt)
+            },
             cost = DeviceProbes.costMeter(this),
             onGame = { gate.setGame(it) },
             hidden = { gate.hidden },

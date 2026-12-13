@@ -18,3 +18,9 @@ class ForegroundFilter(
 
     private companion object { const val SYSTEM_UI = "com.android.systemui" }
 }
+
+/** Apps a session may read but whose text is not the game's: the mining apps people switch to mid-session, and Settings. */
+private val NOT_GAMES = listOf("com.ichi2.anki", "com.android.settings")
+
+/** Whether passes over [pkg] belong in the Backlog. */
+fun keepsBacklog(pkg: String?): Boolean = pkg != null && NOT_GAMES.none { pkg == it || pkg.startsWith("$it.") }

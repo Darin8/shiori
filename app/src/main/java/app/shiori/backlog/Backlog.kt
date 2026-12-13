@@ -77,12 +77,15 @@ class Backlog(
         }
     }
 
+    /** Where the game-audio recording is now; null while nothing records. Taken when a frame is captured, it dates the pass. */
+    fun audioPosition(): Long? = audio()?.position
+
     /**
      * Offers a pass with its [frame] and the [lines] it read, none when it read nothing; kept unless the text repeats what
-     * is already there. Every pass is offered, so the sound position of each is known. Returns at once.
+     * is already there. Every pass is offered, so the sound position of each is known; [position] is where the recording
+     * was when the frame was captured. Returns at once.
      */
-    fun add(frame: Bitmap, lines: List<String>) {
-        val position = audio()?.position
+    fun add(frame: Bitmap, lines: List<String>, position: Long? = audioPosition()) {
         val text = entryText(lines)
         when {
             textKey(text).length >= MIN_KEY_LENGTH -> commands.trySend(Command.Add(frame, text, position))
@@ -278,7 +281,7 @@ class Backlog(
         /** ... and this long after the pass that detected it. */
         private const val TRAIL_MS = 500L
         /** A clip is cut this long after the pass before the next line appeared. */
-        private const val CUT_WAIT_MS = 1_500L
+        private const val CUT_WAIT_MS = 3_000L
         /** The longest clip (12 s), its start up to [TRAIL_MS] after detection, and its padding. */
         private const val MAX_SPAN_MS = 12_000L + TRAIL_MS + 250L
         /** With no next line, the clip is cut this long after its line was seen. */

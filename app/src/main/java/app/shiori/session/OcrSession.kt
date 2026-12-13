@@ -1,5 +1,7 @@
 package app.shiori.session
 
+import app.shiori.overlay.RubyMark
+import app.shiori.overlay.dropOwnReadings
 import android.graphics.Bitmap
 import android.util.Log
 import app.shiori.LOG_TAG
@@ -31,6 +33,9 @@ interface TapUi {
      * checked [canShow] off-thread; call it again on the window thread right before showing, and show nothing if false.
      */
     fun update(frame: Bitmap, lines: List<OcrLine>, canShow: () -> Boolean)
+
+    /** The readings drawn over the game right now, which a capture sees too. Safe to read from any thread. */
+    val drawnReadings: List<RubyMark> get() = emptyList()
 
     /** Closes the popup and its highlight, keeps the tap boxes. */
     fun closePopup()
@@ -211,6 +216,7 @@ class OcrSession(
             onGame(pkg)
             val t0 = now()
             val fakeOut = fake?.invoke()
+            val drawn = ui.drawnReadings
             val frame = fakeOut?.first ?: capture() ?: return Result.NoFrame
             val t1 = now()
             if (startEpoch != epoch) return Result.Dropped
@@ -222,7 +228,8 @@ class OcrSession(
             val soft = if (fake == null) software(frame) else frame
             var stats: PassStats? = null
             val lines = if (fakeOut != null) fakeOut.second else try {
-                val r = linesInRegions(dropRuby(ocr.read(soft, ReadContext(live = false, regions = regions))), regions)
+                val read = dropOwnReadings(ocr.read(soft, ReadContext(live = false, regions = regions)), drawn)
+                val r = linesInRegions(dropRuby(read), regions)
                 stats = ocr.lastStats
                 r
             } catch (x: CancellationException) {

@@ -21,6 +21,7 @@ import app.shiori.overlay.AddState
 import app.shiori.anki.KnownWords
 import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.FuriganaReadings
+import app.shiori.overlay.RubyMark
 import app.shiori.overlay.Hit
 import app.shiori.overlay.LineTranslation
 import app.shiori.overlay.TapLayerOverlay
@@ -59,6 +60,14 @@ class OverlayTapUi(
 
     override val popupOpen: Boolean get() = popupShown
 
+    @Volatile private var readingsShown: List<RubyMark> = emptyList()
+    override val drawnReadings: List<RubyMark> get() = readingsShown
+
+    private fun showReadings(marks: List<RubyMark>) {
+        readingsShown = marks
+        overlay.setFurigana(marks)
+    }
+
     /** Main thread only: a popup is on screen. */
     private fun setPopup(p: EntryPopup?) {
         popup = p
@@ -87,7 +96,7 @@ class OverlayTapUi(
         shownLines = lines
         anki.invalidate()
         overlay.update(frame.width, frame.height, lines, onOutside = { clearSelection() }) { hit -> onTap(lines, hit) }
-        overlay.setFurigana(emptyList())
+        showReadings(emptyList())
         updateFurigana()
     }
 
@@ -103,7 +112,7 @@ class OverlayTapUi(
         furiganaJob = null
         val lines = shownLines
         if (!furiganaEnabled() || lines.isEmpty()) {
-            overlay.setFurigana(emptyList())
+            showReadings(emptyList())
             return
         }
         furiganaJob = scope.launch(Dispatchers.Default) {
@@ -118,7 +127,7 @@ class OverlayTapUi(
                 Log.e(LOG_TAG, "furigana lookup failed", e)
                 emptyList()
             }
-            main.post { if (seq == furiganaSeq) overlay.setFurigana(marks) }
+            main.post { if (seq == furiganaSeq) showReadings(marks) }
         }
     }
 
