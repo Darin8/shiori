@@ -9,7 +9,7 @@ import app.shiori.dict.LookupResult
 import app.shiori.overlay.AddState
 import kotlinx.coroutines.flow.StateFlow
 
-/** What the Backlog screen needs from its activity. [lookup] blocks, so the screen runs it on Dispatchers.IO; the suspend functions are main-safe. */
+/** What the Backlog screen needs from its activity. [lookup] and [hasDictionary] block, so the screen runs them on Dispatchers.IO; the suspend functions are main-safe. */
 class BacklogHost(
     val entries: StateFlow<List<BacklogEntry>>,
     val clear: () -> Unit,
@@ -18,6 +18,10 @@ class BacklogHost(
     val audioBytes: suspend (BacklogEntry) -> ByteArray?,
     /** The dictionary entries for the word starting at the index in the text. */
     val lookup: (text: String, index: Int) -> List<LookupResult>,
+    /** Whether at least one dictionary is imported and enabled. */
+    val hasDictionary: () -> Boolean,
+    /** Whether game audio is being recorded, so new lines get a voice clip. */
+    val recordsAudio: StateFlow<Boolean>,
     val ankiState: suspend (LookupResult) -> Pair<AddState, String?>,
     /** Adds the word with the entry's sentence, screenshot and voice; the index is where the word starts in the entry's text. */
     val ankiAdd: suspend (LookupResult, BacklogEntry, Int) -> Boolean,

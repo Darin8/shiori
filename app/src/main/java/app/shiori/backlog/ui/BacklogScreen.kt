@@ -2,7 +2,15 @@ package app.shiori.backlog.ui
 
 import android.database.sqlite.SQLiteException
 import android.util.Log
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -83,26 +91,55 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val THUMBNAIL_WIDTH_PX = 320
-private const val DETAIL_WIDTH_PX = 1600
+private const val SCREENSHOT_WIDTH_PX = 1000
+private const val FULL_WIDTH_PX = 1920
 
-/** The Backlog screen: the saved lines newest first, and one line opened with its screenshot, voice and tappable text. */
+internal fun noMatchMessage(hasDictionary: Boolean): String =
+    if (hasDictionary) "No dictionary entry for this word." else "No dictionaries installed. Add one in Settings › Dictionaries."
+
+/** The saved lines newest first, each with its screenshot, voice clip and tappable text. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
     val entries by host.entries.collectAsStateWithLifecycle()
-    var openId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val recordsAudio by host.recordsAudio.collectAsStateWithLifecycle()
     var confirmClear by rememberSaveable { mutableStateOf(false) }
-    val open = entries.firstOrNull { it.id == openId }
-    BackHandler(enabled = open != null) { openId = null }
+    var tappedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var tappedIndex by rememberSaveable { mutableIntStateOf(-1) }
+    var fullScreenId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var results by remember { mutableStateOf<List<LookupResult>>(emptyList()) }
+    val snackbar = remember { SnackbarHostState() }
+    val tapped = entries.firstOrNull { it.id == tappedId }
+    val fullScreen = entries.firstOrNull { it.id == fullScreenId }
     DisposableEffect(host) { onDispose { host.player.stop() } }
+
+    LaunchedEffect(tapped?.id, tapped?.text, tappedIndex) {
+        results = emptyList()
+        if (tapped == null || tappedIndex < 0) return@LaunchedEffect
+        val found = try {
+            withContext(Dispatchers.IO) { host.lookup(tapped.text, tappedIndex) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SQLiteException) {
+            Log.e(LOG_TAG, "looking up a backlog word failed", e)
+            emptyList()
+        }
+        if (found.isNotEmpty()) {
+            results = found
+            return@LaunchedEffect
+        }
+        val hasDictionary = withContext(Dispatchers.IO) { host.hasDictionary() }
+        tappedIndex = -1
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar(noMatchMessage(hasDictionary))
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Backlog", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = { if (open != null) openId = null else onBack() }, modifier = Modifier.focusRing(CircleShape)) {
+                    IconButton(onClick = onBack, modifier = Modifier.focusRing(CircleShape)) {
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
                     }
                 },
@@ -113,22 +150,33 @@ fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { inner ->
         val margin = screenMargin()
         Box(Modifier.fillMaxSize().padding(inner), contentAlignment = Alignment.TopCenter) {
-            val content = Modifier.widthIn(max = 640.dp + margin * 2).fillMaxWidth()
-            when {
-                open != null -> BacklogDetail(host, open, content.padding(horizontal = margin))
-                entries.isEmpty() -> Box(content.fillMaxSize().padding(margin), contentAlignment = Alignment.Center) {
-                    Text(
-                        "Lines from the game appear here while a session runs.",
-                        style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(Modifier.widthIn(max = 640.dp + margin * 2).fillMaxWidth()) {
+                if (!recordsAudio) AudioHint(Modifier.padding(horizontal = margin, vertical = 8.dp))
+                if (entries.isEmpty()) {
+                    Box(Modifier.fillMaxSize().padding(margin), contentAlignment = Alignment.Center) {
+                        Text(
+                            "Lines from the game appear here while a session runs.",
+                            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    BacklogList(
+                        host, entries, margin,
+                        tappedId = tapped?.id, tappedIndex = tappedIndex, matched = results.firstOrNull()?.matched?.length ?: 0,
+                        onTap = { entry, at -> tappedId = entry.id; tappedIndex = at },
+                        onOpenScreenshot = { fullScreenId = it.id },
                     )
                 }
-                else -> BacklogList(host, entries, content, margin) { openId = it.id }
             }
         }
     }
+
+    if (fullScreen != null) FullScreenshot(host, fullScreen) { fullScreenId = null }
+    if (tapped != null && results.isNotEmpty()) EntrySheet(host, tapped, tappedIndex, results) { tappedIndex = -1 }
 
     if (confirmClear) {
         AlertDialog(
@@ -146,26 +194,101 @@ fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
 }
 
 @Composable
+private fun AudioHint(modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(painterResource(R.drawable.ic_info), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Voice clips are saved while Record game audio is on (Play tab).",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun BacklogList(
     host: BacklogHost,
     entries: List<BacklogEntry>,
-    modifier: Modifier,
     margin: Dp,
-    onOpen: (BacklogEntry) -> Unit,
+    tappedId: Long?,
+    tappedIndex: Int,
+    matched: Int,
+    onTap: (BacklogEntry, Int) -> Unit,
+    onOpenScreenshot: (BacklogEntry) -> Unit,
 ) {
-    LazyColumn(modifier, contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = "hint") {
+            Text(
+                "Tap a word to look it up.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         items(entries, key = { it.id }) { entry ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                ListItem(
-                    headlineContent = { Text(entry.text, maxLines = 3, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = if (entry.hasAudio) ({ Text("Voice clip") }) else null,
-                    leadingContent = {
-                        Screenshot(host, entry, THUMBNAIL_WIDTH_PX, Modifier.size(width = 96.dp, height = 64.dp).clip(MaterialTheme.shapes.small), ContentScale.Crop)
+            val own = entry.id == tappedId
+            BacklogCard(
+                host, entry,
+                highlightStart = if (own) tappedIndex else -1, highlightLength = if (own) matched else 0,
+                onTap = { onTap(entry, it) }, onOpenScreenshot = { onOpenScreenshot(entry) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BacklogCard(
+    host: BacklogHost,
+    entry: BacklogEntry,
+    highlightStart: Int,
+    highlightLength: Int,
+    onTap: (Int) -> Unit,
+    onOpenScreenshot: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val highlight = MaterialTheme.colorScheme.primaryContainer
+    val text = remember(entry.text, highlightStart, highlightLength, highlight) { highlighted(entry.text, highlightStart, highlightLength, highlight) }
+    val maxImageHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.4f).toDp() }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
+            val gap = 12.dp
+            val leftWidth = (maxWidth - gap) * (if (maxWidth < 360.dp) 0.4f else 0.5f)
+            val imageWidth = minOf(leftWidth, maxImageHeight * (16f / 9f))
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.width(leftWidth), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Screenshot(
+                        host, entry, SCREENSHOT_WIDTH_PX,
+                        Modifier.width(imageWidth).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)
+                            .focusRing(MaterialTheme.shapes.small)
+                            .clickable(onClickLabel = "View full screen", onClick = onOpenScreenshot),
+                        ContentScale.Fit,
+                    )
+                    if (entry.hasAudio) {
+                        IconButton(
+                            onClick = { scope.launch { host.audioBytes(entry)?.let { host.player.play(it) } } },
+                            modifier = Modifier.focusRing(CircleShape),
+                        ) { Icon(painterResource(R.drawable.ic_volume_up), contentDescription = "Play voice") }
+                    }
+                }
+                Text(
+                    text,
+                    style = MaterialTheme.typography.titleMedium,
+                    onTextLayout = { layout = it },
+                    modifier = Modifier.weight(1f).pointerInput(entry.text) {
+                        detectTapGestures { pos ->
+                            val at = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
+                            if (at in entry.text.indices) onTap(at)
+                        }
                     },
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.focusRing(MaterialTheme.shapes.medium).clickable { onOpen(entry) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun FullScreenshot(host: BacklogHost, entry: BacklogEntry, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).focusRing(RectangleShape).clickable(onClick = onDismiss)) {
+            Screenshot(host, entry, FULL_WIDTH_PX, Modifier.fillMaxSize(), ContentScale.Fit)
         }
     }
 }
@@ -181,54 +304,6 @@ private fun Screenshot(host: BacklogHost, entry: BacklogEntry, maxWidth: Int, mo
     } else {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest))
     }
-}
-
-@Composable
-private fun BacklogDetail(host: BacklogHost, entry: BacklogEntry, modifier: Modifier) {
-    var index by rememberSaveable(entry.id) { mutableIntStateOf(-1) }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val results by produceState<List<LookupResult>>(emptyList(), entry.id, entry.text, index) {
-        value = emptyList()
-        if (index < 0) return@produceState
-        value = try {
-            withContext(Dispatchers.IO) { host.lookup(entry.text, index) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: SQLiteException) {
-            Log.e(LOG_TAG, "looking up a backlog word failed", e)
-            emptyList()
-        }
-    }
-    val scope = rememberCoroutineScope()
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Screenshot(host, entry, DETAIL_WIDTH_PX, Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium), ContentScale.FillWidth)
-        if (entry.hasAudio) {
-            FilledTonalButton(
-                onClick = { scope.launch { host.audioBytes(entry)?.let { host.player.play(it) } } },
-                modifier = Modifier.focusRing(CircleShape),
-            ) { Text("Play voice") }
-        }
-        val matched = results.firstOrNull()?.matched?.length ?: 0
-        val highlight = MaterialTheme.colorScheme.primaryContainer
-        val text = remember(entry.text, index, matched, highlight) { highlighted(entry.text, index, matched, highlight) }
-        Text(
-            text,
-            style = MaterialTheme.typography.titleLarge,
-            onTextLayout = { layout = it },
-            modifier = Modifier.fillMaxWidth().pointerInput(entry.text) {
-                detectTapGestures { pos ->
-                    val at = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
-                    if (at in entry.text.indices) index = at
-                }
-            },
-        )
-        Text(
-            "Tap a word to look it up.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 16.dp),
-        )
-    }
-    if (results.isNotEmpty()) EntrySheet(host, entry, index, results) { index = -1 }
 }
 
 private fun highlighted(text: String, start: Int, length: Int, color: Color): AnnotatedString = buildAnnotatedString {
