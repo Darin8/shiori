@@ -56,6 +56,8 @@ import app.shiori.audio.PackState
 import app.shiori.audio.WordAudio
 import app.shiori.dict.DictionaryDownloads
 import app.shiori.dict.DownloadState
+import app.shiori.dict.addAllCandidates
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.shiori.dict.RecommendedDictionary
 import app.shiori.dict.formatProgress
 import app.shiori.dict.notInstalled
@@ -89,7 +91,7 @@ fun DictionaryPage(
     val snackbar = remember { SnackbarHostState() }
     val margin = screenMargin()
     // Downloads run in the app-level holder, so they survive leaving this page; the page starts, cancels and observes.
-    val download by downloads.state.collectAsState()
+    val downloadStates by downloads.states.collectAsStateWithLifecycle()
     val imports by downloads.imports.collectAsState()
 
     fun run(work: suspend () -> DictionaryChange) {
@@ -150,21 +152,31 @@ fun DictionaryPage(
             val recommended = if (loaded) notInstalled(infos.map { it.title }) else emptyList()
             if (recommended.isNotEmpty()) {
                 item(key = "recommended-header") {
-                    Text(
-                        "Recommended",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                    )
+                    val addable = addAllCandidates(recommended, downloadStates)
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Recommended",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (addable.isNotEmpty()) {
+                            TextButton(onClick = { downloads.startAll(addable) }, enabled = !busy, modifier = Modifier.focusRing(CircleShape)) {
+                                Text("Add all")
+                            }
+                        }
+                    }
                 }
                 items(recommended, key = { "rec-" + it.identity }) { r ->
-                    val mine = download.dictionary()?.identity == r.identity
                     RecommendedRow(
                         r,
-                        state = if (mine) download else DownloadState.Idle,
-                        canStart = download.let { it !is DownloadState.Downloading && it !is DownloadState.Importing } && !busy,
+                        state = downloadStates[r.identity],
+                        canStart = !busy,
                         onDownload = { downloads.start(r) },
-                        onCancel = { downloads.cancel() },
+                        onCancel = { downloads.cancel(r) },
                     )
                 }
             }
@@ -261,7 +273,7 @@ private fun DictionaryRow(
 @Composable
 private fun RecommendedRow(
     r: RecommendedDictionary,
-    state: DownloadState,
+    state: DownloadState?,
     canStart: Boolean,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
@@ -272,6 +284,7 @@ private fun RecommendedRow(
         supportingContent = {
             Column {
                 when (state) {
+                    is DownloadState.Queued -> Text("Queued")
                     is DownloadState.Importing -> {
                         Text("Importing…")
                         LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
@@ -303,7 +316,7 @@ private fun RecommendedRow(
         trailingContent = {
             when (state) {
                 is DownloadState.Importing -> Unit
-                is DownloadState.Downloading -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
+                is DownloadState.Queued, is DownloadState.Downloading -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
                 else -> FilledTonalButton(onClick = onDownload, enabled = canStart, modifier = Modifier.focusRing(CircleShape)) {
                     if (error == null) {
                         Icon(painterResource(R.drawable.ic_file_download), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -316,14 +329,6 @@ private fun RecommendedRow(
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier.clip(MaterialTheme.shapes.medium),
     )
-}
-
-private fun DownloadState.dictionary(): RecommendedDictionary? = when (this) {
-    is DownloadState.Downloading -> dictionary
-    is DownloadState.Importing -> dictionary
-    is DownloadState.Failed -> dictionary
-    is DownloadState.Done -> dictionary
-    DownloadState.Idle -> null
 }
 
 @Composable
