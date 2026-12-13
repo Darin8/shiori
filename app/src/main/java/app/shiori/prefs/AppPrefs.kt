@@ -12,7 +12,6 @@ object AppPrefs {
     const val HOTKEY_KEYS = "hotkeyKeys"
     const val SAVE_FRAMES = "saveFrames"
     const val OCR_MODE = "ocrMode"
-    const val LIVE_INTERVAL_SEC = "liveIntervalSec"
     /** Draw readings above kanji in the game's recognised text. */
     const val FURIGANA_OVERLAY = "furiganaOverlay"
     /** Keep the last 30 seconds of game sound during a session, to put the voice line on cards. */

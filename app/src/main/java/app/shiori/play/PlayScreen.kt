@@ -44,7 +44,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import app.shiori.hotkey.keysLabel
 import app.shiori.overlay.regionLabel
-import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.ui.LocalContentInsets
 import app.shiori.ui.ScreenTopBar
@@ -58,7 +57,6 @@ class PlayActions(
     val onStop: () -> Unit,
     val onSetRegion: () -> Unit,
     val onMode: (OcrMode) -> Unit,
-    val onInterval: (Int) -> Unit,
     val onFurigana: (Boolean) -> Unit,
     val onGameAudio: (Boolean) -> Unit,
     val onHotkey: () -> Unit,
@@ -194,18 +192,6 @@ private fun PlaySettings(s: SetupUi, actions: PlayActions) {
             },
             colors = transparent,
         )
-        if (s.mode == OcrMode.LIVE) {
-            ListItem(
-                headlineContent = { Text("Interval") },
-                supportingContent = {
-                    Box(Modifier.padding(top = 8.dp)) {
-                        val choices = LiveInterval.choices
-                        Segmented(choices.map { "$it s" }, choices.indexOf(s.intervalSeconds)) { actions.onInterval(choices[it]) }
-                    }
-                },
-                colors = transparent,
-            )
-        }
         SwitchListItem(
             "Furigana over game text", s.furigana, actions.onFurigana, Modifier.fillMaxWidth(),
             supporting = "Show readings above kanji in the game's text.",

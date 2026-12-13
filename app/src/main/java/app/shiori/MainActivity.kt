@@ -59,7 +59,6 @@ import app.shiori.hotkey.HotkeyService
 import app.shiori.hotkey.hotkeyButtonAction
 import app.shiori.overlay.parseRegions
 import app.shiori.prefs.AppPrefs
-import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.translate.TranslationSettings
 import app.shiori.ui.LocalContentInsets
@@ -82,7 +81,6 @@ import kotlinx.coroutines.withContext
 data class SetupUi(
     val status: SetupStatus,
     val mode: OcrMode,
-    val intervalSeconds: Int,
     val furigana: Boolean,
     val gameAudio: Boolean,
     val recording: Boolean,
@@ -228,7 +226,6 @@ class MainActivity : ComponentActivity() {
         return SetupUi(
             status = SetupStatus(hotkeyService = accessibilityEnabled(), hotkeyKeys = keys, dictionaries = dictTitles),
             mode = OcrMode.fromPref(prefs.getString(AppPrefs.OCR_MODE, null)),
-            intervalSeconds = LiveInterval.fromPref(prefs.getInt(AppPrefs.LIVE_INTERVAL_SEC, LiveInterval.DEFAULT)),
             furigana = prefs.getBoolean(AppPrefs.FURIGANA_OVERLAY, false),
             gameAudio = prefs.getBoolean(AppPrefs.GAME_AUDIO, false) && hasRecordAudio(),
             recording = HotkeyService.recording && HotkeyService.instance != null,
@@ -317,7 +314,6 @@ class MainActivity : ComponentActivity() {
             },
             onSetRegion = ::openRegions, // closes itself when there is no frame yet
             onMode = { m -> if (m != s.mode) prefs.edit().putString(AppPrefs.OCR_MODE, m.pref).apply() },
-            onInterval = { v -> if (v != s.intervalSeconds) prefs.edit().putInt(AppPrefs.LIVE_INTERVAL_SEC, v).apply() },
             onFurigana = { on -> prefs.edit().putBoolean(AppPrefs.FURIGANA_OVERLAY, on).apply() },
             onGameAudio = ::onGameAudio,
             onHotkey = ::onHotkey,

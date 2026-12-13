@@ -7,6 +7,7 @@ import app.shiori.ocr.OcrEngine
 import app.shiori.ocr.OcrLine
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -32,7 +33,13 @@ class OcrSessionTest {
     private var focused: String? = "com.game"
     private var hidden = false
     private var focusFails = false
-    private var intervalMs = 3000L
+    /** True: every frame looks different from the last, so the gate never skips; false: the same frame every time. */
+    private var frameChanges = true
+    private var frameSig = 0
+    private val gate = LiveGate { _, _ ->
+        if (frameChanges) frameSig++
+        listOf(ByteArray(4) { frameSig.toByte() })
+    }
     private val games = mutableListOf<String?>()
 
     private fun line(text: String, left: Float): OcrLine {
@@ -63,10 +70,10 @@ class OcrSessionTest {
         onLines: (Bitmap, List<OcrLine>, String?) -> Unit = { _, _, _ -> },
         cost: CostMeter? = null,
     ) = OcrSession(
-        capture, ocr, ui, { if (focusFails) error("windows gone") else focused }, this, { mode }, { intervalMs }, { active },
+        capture, ocr, ui, { if (focusFails) error("windows gone") else focused }, this, { mode }, { active },
         io = StandardTestDispatcher(testScheduler), region = region, onFrame = onFrame, onCaptured = onCaptured, onLines = onLines,
         onGame = { games += it; hidden = false }, hidden = { hidden },
-        now = { currentTime }, log = { log += it }, cost = cost,
+        now = { currentTime }, log = { log += it }, cost = cost, gate = gate,
     )
 
     private class CountingEngine : OcrEngine {
@@ -289,28 +296,122 @@ class OcrSessionTest {
 
 
     @Test
-    fun `live reads once at start and then every interval, even when nothing changed`() = runTest {
+    fun `live reads at once and then keeps going with a short pause between passes`() = runTest {
         mode = OcrMode.LIVE
         val s = session()
         s.onSessionStarted(); runCurrent()
         assertEquals(1, ocrs())
-        advanceTimeBy(2999); runCurrent()
+        advanceTimeBy(249); runCurrent()
         assertEquals(1, ocrs())
         advanceTimeBy(1); runCurrent()
         assertEquals(2, ocrs())
-        advanceTimeBy(9000); runCurrent()
+        advanceTimeBy(750); runCurrent()
         assertEquals(5, ocrs())
         s.stop()
     }
 
     @Test
-    fun `the interval follows the setting`() = runTest {
+    fun `the pause starts when a pass completes, not on a fixed grid`() = runTest {
         mode = OcrMode.LIVE
-        intervalMs = 1000
+        val s = session(capture = { delay(100); log += "capture"; frame })
+        s.onSessionStarted(); runCurrent()
+        advanceTimeBy(100); runCurrent()
+        assertEquals(1, ocrs()) // pass 1 ends at 100, the next capture starts at 350
+        advanceTimeBy(249); runCurrent()
+        assertEquals(1, log.count { it == "capture" })
+        advanceTimeBy(1); runCurrent()
+        advanceTimeBy(100); runCurrent()
+        assertEquals(2, ocrs())
+        s.stop()
+    }
+
+    @Test
+    fun `an unchanged frame skips detection but still reports the pass with the lines on screen`() = runTest {
+        mode = OcrMode.LIVE
+        frameChanges = false
+        val seen = mutableListOf<List<String>>()
+        val meter = CostMeter({ }, { 0L }, { currentTime }, { "b" })
+        val s = session(onLines = { _, l, _ -> seen += l.map { it.text } }, cost = meter)
+        s.onSessionStarted(); runCurrent()
+        advanceTimeBy(500); runCurrent()
+        assertEquals(3, log.count { it == "capture" })
+        assertEquals(1, ocrs())
+        assertEquals(1, passes())
+        assertEquals(listOf(listOf("はい"), listOf("はい"), listOf("はい")), seen)
+        assertEquals(2, log.count { it == "cost skip unchanged" })
+        s.stop()
+    }
+
+    @Test
+    fun `a skipped pass still reports the captured frame`() = runTest {
+        mode = OcrMode.LIVE
+        frameChanges = false
+        var captured = 0
+        val s = session(onCaptured = { _, _ -> captured++ })
+        s.onSessionStarted(); advanceTimeBy(500); runCurrent()
+        assertEquals(3, captured)
+        s.stop()
+    }
+
+    @Test
+    fun `a changed frame is read again`() = runTest {
+        mode = OcrMode.LIVE
+        frameChanges = false
+        var text = "はい"
+        val s = session(ocr = OcrEngine { log += "ocr"; listOf(line(text, 0f)) }, region = { emptyList() })
+        s.onSessionStarted(); advanceTimeBy(500); runCurrent()
+        assertEquals(1, ocrs())
+        frameChanges = true; text = "いいえ"
+        advanceTimeBy(250); runCurrent()
+        assertEquals(2, ocrs())
+        assertEquals(listOf("いいえ"), ui.shown!!.map { it.text })
+        s.stop()
+    }
+
+    @Test
+    fun `ten passes without text slow live to a second, text on screen keeps it at a quarter`() = runTest {
+        mode = OcrMode.LIVE
+        frameChanges = false
+        var text: String? = null
+        val s = session(ocr = OcrEngine { log += "ocr"; listOfNotNull(text?.let { line(it, 0f) }) }, region = { emptyList() })
+        fun captures() = log.count { it == "capture" }
+        s.onSessionStarted(); advanceTimeBy(2500); runCurrent()
+        assertEquals(10, captures()) // passes at 0..2250 found no text; the tenth starts the long pause
+        frameChanges = true; text = "いいえ"
+        advanceTimeBy(749); runCurrent()
+        assertEquals(10, captures())
+        advanceTimeBy(1); runCurrent()
+        assertEquals(11, captures())
+        // The line stays up unchanged while its voice plays: still a quarter second, so the next line is caught at once.
+        frameChanges = false
+        advanceTimeBy(2500); runCurrent()
+        assertEquals(21, captures())
+        s.stop()
+    }
+
+    @Test
+    fun `a hotkey read makes the next live pass read in full`() = runTest {
+        mode = OcrMode.LIVE
+        frameChanges = false
         val s = session()
         s.onSessionStarted(); runCurrent()
-        advanceTimeBy(5000); runCurrent()
-        assertEquals(6, ocrs())
+        s.onHotkey(); runCurrent()
+        assertEquals(2, ocrs())
+        advanceTimeBy(250); runCurrent()
+        assertEquals(3, ocrs())
+        s.stop()
+    }
+
+    @Test
+    fun `a failed read is tried again on the unchanged frame`() = runTest {
+        mode = OcrMode.LIVE
+        frameChanges = false
+        var fail = true
+        val s = session(ocr = OcrEngine { log += "ocr"; if (fail) error("boom"); listOf(line("はい", 0f)) })
+        s.onSessionStarted(); runCurrent()
+        fail = false
+        advanceTimeBy(250); runCurrent()
+        assertEquals(2, ocrs())
         s.stop()
     }
 
@@ -341,13 +442,13 @@ class OcrSessionTest {
         advanceTimeBy(30_000); runCurrent()
         assertEquals(1, reads)
         gate.complete(Unit); runCurrent()
-        advanceTimeBy(3000); runCurrent()
+        advanceTimeBy(250); runCurrent()
         assertEquals(2, reads)
         s.stop()
     }
 
     @Test
-    fun `stop ends the interval`() = runTest {
+    fun `stop ends live`() = runTest {
         mode = OcrMode.LIVE
         val s = session()
         s.onSessionStarted(); runCurrent()
@@ -388,7 +489,7 @@ class OcrSessionTest {
         assertFalse(log.contains("capture"))
         assertFalse(log.contains("ocr"))
         ui.open = false
-        advanceTimeBy(3000); runCurrent()
+        advanceTimeBy(1000); runCurrent()
         assertTrue(log.contains("ocr"))
         s.stop()
     }
@@ -398,7 +499,7 @@ class OcrSessionTest {
         mode = OcrMode.LIVE
         val s = session()
         s.onSessionStarted(); advanceTimeBy(12_000); runCurrent()
-        assertEquals(5, ocrs())
+        assertTrue(ocrs() >= 5)
         assertEquals(1, passes())
         s.stop()
     }
@@ -410,7 +511,7 @@ class OcrSessionTest {
         val s = session(ocr = OcrEngine { log += "ocr"; listOf(line(text, 0f)) }, region = { listOf(Box(0f, 0f, 100f, 20f)) })
         s.onSessionStarted(); runCurrent()
         text = "いいえ"
-        advanceTimeBy(3000); runCurrent()
+        advanceTimeBy(250); runCurrent()
         assertEquals(2, passes())
         assertEquals(listOf("いいえ"), ui.shown!!.map { it.text })
         s.stop()
@@ -425,7 +526,7 @@ class OcrSessionTest {
         ui.open = true
         assertFalse(ui.canShow!!()) // main thread refused it: the layer does not hold these lines
         ui.open = false
-        advanceTimeBy(3000); runCurrent()
+        advanceTimeBy(250); runCurrent()
         assertEquals(2, passes())
         s.stop()
     }
@@ -475,7 +576,7 @@ class OcrSessionTest {
         assertEquals(emptyList<Box>(), eng.lastRegions)
         assertEquals(2, eng.reads)
         assertTrue(s.liveOn)
-        advanceTimeBy(3000); runCurrent()
+        advanceTimeBy(250); runCurrent()
         assertEquals(screenRegion, eng.lastRegions)
         s.stop()
     }
@@ -513,8 +614,8 @@ class OcrSessionTest {
         assertEquals(1, ocrs())
         assertTrue(s.liveOn)
         focusFails = false
-        advanceTimeBy(3000); runCurrent()
-        assertEquals(2, ocrs())
+        advanceTimeBy(1000); runCurrent()
+        assertTrue(ocrs() >= 2)
         s.stop()
     }
 
@@ -542,8 +643,8 @@ class OcrSessionTest {
         advanceTimeBy(30_000); runCurrent()
         assertEquals(1, ocrs())
         focused = "com.game"
-        advanceTimeBy(3000); runCurrent()
-        assertEquals(2, ocrs())
+        advanceTimeBy(1000); runCurrent()
+        assertTrue(ocrs() >= 2)
         assertEquals(2, passes()) // the layer was cleared by onAway, so the same text is pushed again
         s.stop()
     }
@@ -559,8 +660,8 @@ class OcrSessionTest {
         games += "com.old"
         hidden = true
         focused = "com.new"
-        advanceTimeBy(3000); runCurrent()
-        assertEquals(1, ocrs())
+        advanceTimeBy(1000); runCurrent()
+        assertTrue(ocrs() >= 1)
         assertEquals("com.new", games.last())
         s.stop()
     }
@@ -575,8 +676,8 @@ class OcrSessionTest {
         advanceTimeBy(9000); runCurrent()
         assertEquals(1, ocrs())
         hidden = false; focused = "com.game"
-        advanceTimeBy(3000); runCurrent()
-        assertEquals(2, ocrs())
+        advanceTimeBy(1000); runCurrent()
+        assertTrue(ocrs() >= 2)
         s.stop()
     }
 

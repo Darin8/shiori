@@ -57,7 +57,7 @@ Shiori has four tabs: **Library** (your books), **Dictionary** (search), **Play*
 - One tap adds a card to AnkiDroid with the sentence and the game frame as the picture.
 - Two ways to read:
   - **Hotkey**: press a controller button to read the screen once.
-  - **Live**: reads your chosen regions every few seconds, so the words stay tappable as the dialogue moves on.
+  - **Live**: watches your chosen regions and reads each new line of text as it appears, so the words stay tappable as the dialogue moves on.
 - Per-game OCR regions you draw, move and resize.
 
 <p align="center"><img src="docs/images/regions.png" width="60%" alt="OCR region editor"></p>

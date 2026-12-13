@@ -32,7 +32,6 @@ import app.shiori.ocr.Box
 import app.shiori.ocr.OcrChar
 import app.shiori.ocr.OcrLine
 import app.shiori.session.DeviceProbes
-import app.shiori.session.LiveInterval
 import app.shiori.session.OcrMode
 import app.shiori.session.OcrSession
 import app.shiori.session.OverlayTapUi
@@ -65,7 +64,7 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
     private lateinit var session: OcrSession
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == AppPrefs.HOTKEY_KEYS) matcher.keys = loadKeys(prefs)
-        val liveSettingChanged = key == AppPrefs.OCR_MODE || key == AppPrefs.LIVE_INTERVAL_SEC
+        val liveSettingChanged = key == AppPrefs.OCR_MODE
         if (liveSettingChanged && ::session.isInitialized) session.onSettingsChanged()
         if (key == AppPrefs.FURIGANA_OVERLAY && ::ui.isInitialized) ui.onFuriganaSettingChanged()
     }
@@ -90,9 +89,6 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
             focusedGame = { tracker.latest.focused },
             scope = scope,
             mode = { OcrMode.fromPref(prefs.getString(AppPrefs.OCR_MODE, null)) },
-            intervalMs = {
-                LiveInterval.fromPref(prefs.getInt(AppPrefs.LIVE_INTERVAL_SEC, LiveInterval.DEFAULT)) * 1000L
-            },
             sessionActive = { CaptureService.instance?.hasProjection == true },
             region = { pkg -> pkg?.let { loadRegions(prefs, it) } ?: emptyList() },
             onFrame = { bmp, pkg -> if (prefs.getBoolean(AppPrefs.SAVE_FRAMES, true)) saveFrame(bmp, pkg) },

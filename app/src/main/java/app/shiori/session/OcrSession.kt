@@ -49,8 +49,8 @@ interface TapUi {
 /**
  * Capture + OCR passes that refresh the tap layer; the game is never paused or covered.
  * - [OcrMode.HOTKEY]: each hotkey press is one pass; the layer stays until the next press.
- * - [OcrMode.LIVE]: every [intervalMs] a pass reads the user's OCR regions (none set: the whole screen). The hotkey
- *   reads the whole screen.
+ * - [OcrMode.LIVE]: passes run back to back, paced by [LivePacer], over the user's OCR regions (none set: the whole
+ *   screen). A frame that looks like the last one acted on skips detection ([LiveGate]). The hotkey reads the whole screen.
  * A pass is skipped (never queued) while another runs or a popup is open, and a result arriving under a popup is
  * dropped. [sessionActive] tells "no capture session" (ask for consent) from a capture that just timed out.
  */
@@ -62,7 +62,6 @@ class OcrSession(
     private val focusedGame: () -> String?,
     private val scope: CoroutineScope,
     private val mode: () -> OcrMode,
-    private val intervalMs: () -> Long,
     private val sessionActive: () -> Boolean,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val region: (String?) -> List<Box> = { emptyList() },
@@ -79,8 +78,10 @@ class OcrSession(
     private val hidden: () -> Boolean = { false },
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val log: (String) -> Unit = { Log.i(LOG_TAG, it) },
+    private val gate: LiveGate = LiveGate(),
 ) {
-    private enum class Result { Done, Busy, NoFrame, Dropped }
+    /** [Idle]: a live pass that found nothing new (frame unchanged, no text, or the text already shown). */
+    private enum class Result { Done, Idle, Busy, NoFrame, Dropped }
 
     private val busy = AtomicBoolean(false)
     @Volatile private var epoch = 0
@@ -123,6 +124,7 @@ class OcrSession(
     /** The game left the foreground: drop the layer and popup now. Live resumes by itself once the game is back. */
     fun onAway() {
         shownLines = emptyList()
+        gate.reset()
         ui.clear()
     }
 
@@ -137,14 +139,13 @@ class OcrSession(
 
     private fun startLive() {
         if (liveOn) return
-        log("cost mark live start interval=${intervalMs()}ms")
+        log("cost mark live start pause=${LiveTuning.PAUSE_MS}ms idle=${LiveTuning.IDLE_PAUSE_MS}ms")
         cost?.reset()
         val startEpoch = epoch
+        val pacer = LivePacer()
         liveJob = scope.launch {
-            var first = true
             while (isActive) {
-                if (!first) delay(intervalMs())
-                first = false
+                var textShown = false
                 // One failed tick (windows, PackageManager, UI) never ends the loop.
                 try {
                     val pkg = focused()
@@ -154,10 +155,11 @@ class OcrSession(
                     when {
                         pkg == null || hidden() -> skipTick("away")
                         ui.popupOpen -> skipTick("popup")
-                        busy.get() -> skipTick("busy")
-                        else -> launch {
-                            val noFrame = pass(manual = false) == Result.NoFrame
-                            if (noFrame && startEpoch == epoch && !sessionActive()) {
+                        busy.get() -> { skipTick("busy"); textShown = true }
+                        else -> {
+                            val result = pass(manual = false)
+                            textShown = shownLines.isNotEmpty()
+                            if (result == Result.NoFrame && startEpoch == epoch && !sessionActive()) {
                                 stopLive(clear = true)
                                 ui.requestConsent()
                             }
@@ -168,6 +170,7 @@ class OcrSession(
                 } catch (x: Throwable) {
                     Log.e(LOG_TAG, "live tick failed", x)
                 }
+                delay(pacer.after(textShown))
             }
         }
     }
@@ -192,6 +195,7 @@ class OcrSession(
     private fun resetChange() {
         lastPkg = null
         shownLines = emptyList()
+        gate.reset()
         ocr.reset()
     }
 
@@ -225,8 +229,16 @@ class OcrSession(
                 try { onFrame(frame, pkg) } catch (x: Exception) { Log.e(LOG_TAG, "frame save failed", x) }
             }
             val regions = if (fake == null && !whole) region(pkg) else emptyList()
+            if (fake == null && !manual && gate.unchanged(frame, regions)) {
+                if (!mayShow(startEpoch, false)) return Result.Dropped
+                // The pass still counts for the Backlog (it dates clips by pass), with the text that is still on screen.
+                onLines(frame, shownLines, pkg)
+                skipTick("unchanged")
+                return Result.Idle
+            }
             val soft = if (fake == null) software(frame) else frame
             var stats: PassStats? = null
+            var readFailed = false
             val lines = if (fakeOut != null) fakeOut.second else try {
                 val read = dropOwnReadings(ocr.read(soft, ReadContext(live = false, regions = regions)), drawn)
                 val r = linesInRegions(dropRuby(read), regions)
@@ -236,6 +248,7 @@ class OcrSession(
                 throw x
             } catch (x: Exception) {
                 Log.e(LOG_TAG, "OCR failed", x)
+                readFailed = true
                 emptyList()
             }
             val t2 = now()
@@ -243,16 +256,19 @@ class OcrSession(
             if (fake == null) onLines(frame, lines, pkg)
             // A live pass that found the same text (boxes within a few px) leaves the overlay untouched: no window churn.
             val same = fake == null && !manual && sameContent(shownLines, lines)
+            // Before the update: a refusal posted from it resets the gate, and that must come last. A hotkey read covers the
+            // whole screen, so the next live pass reads its own regions in full.
+            if (fake == null) { if (manual || readFailed) gate.reset() else gate.commit() }
             if (!same) ui.update(frame, lines) {
                 // A refused update means the layer doesn't hold these lines, so the next pass must push its own even when they look the same.
-                mayShow(startEpoch, fake != null).also { if (!it) shownLines = emptyList() }
+                mayShow(startEpoch, fake != null).also { if (!it) { shownLines = emptyList(); gate.reset() } }
             }
             if (fake == null) shownLines = lines
             cost?.onPass(
                 t1 - t0, stats?.detectMs ?: 0, stats?.recogMs ?: (t2 - t1),
                 stats?.reused ?: 0, stats?.recognized ?: lines.size, t2 - t0,
             )
-            return Result.Done
+            return if (lines.isEmpty() || same) Result.Idle else Result.Done
         } catch (x: CancellationException) {
             throw x
         } catch (x: Throwable) {
