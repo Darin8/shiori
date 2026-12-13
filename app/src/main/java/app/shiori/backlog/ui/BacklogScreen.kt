@@ -104,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.shiori.LOG_TAG
@@ -503,7 +504,9 @@ private fun highlighted(
 
 /** A dotted line under each of [words], broken where a word wraps and inset so neighbouring words stay apart: they can be tapped. */
 private fun DrawScope.drawWordUnderlines(layout: TextLayoutResult, words: List<IntRange>, color: Color) {
-    val inset = 1.5.dp.toPx()
+    // Each end gives up a quarter of a character (at least 3dp), so neighbouring words show a clear gap.
+    val fontSize = layout.layoutInput.style.fontSize
+    val inset = maxOf(3.dp.toPx(), if (fontSize.isSpecified) fontSize.toPx() * 0.25f else 0f)
     val effect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.dp.toPx()))
     val stroke = 1.5.dp.toPx()
     for (w in words) {
