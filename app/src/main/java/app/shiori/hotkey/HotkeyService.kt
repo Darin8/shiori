@@ -1,5 +1,8 @@
 package app.shiori.hotkey
 
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.accessibilityservice.AccessibilityService
 import android.content.BroadcastReceiver
 import android.content.ComponentName
@@ -120,9 +123,9 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
         if (recording) {
             val done = recorder.onKey(event.action, event.keyCode)
             if (done != null) {
-                prefs.edit().putString(AppPrefs.HOTKEY_KEYS, done.joinToString(",")).apply()
-                matcher.keys = done
                 recording = false
+                matcher.keys = done
+                prefs.edit().putString(AppPrefs.HOTKEY_KEYS, done.joinToString(",")).apply()
             }
             return false
         }
@@ -317,11 +320,18 @@ class HotkeyService : AccessibilityService(), CaptureService.Companion.Listener 
 
         @Volatile var instance: HotkeyService? = null
         @Volatile var foregroundPackage: String? = null
-        @Volatile var recording: Boolean = false
+        private val recordingState = MutableStateFlow(false)
+
+        /** Whether the next buttons pressed become the hotkey; [recordingChanges] follows it. */
+        var recording: Boolean
+            get() = recordingState.value
             set(value) {
                 if (value) instance?.recorder?.reset()
-                field = value
+                recordingState.value = value
             }
+
+        /** For screens showing the recording state: picking the same keys again changes no pref, so they can't rely on prefs. */
+        val recordingChanges: StateFlow<Boolean> = recordingState.asStateFlow()
 
         fun loadKeys(prefs: SharedPreferences): Set<Int> =
             prefs.getString(AppPrefs.HOTKEY_KEYS, null)

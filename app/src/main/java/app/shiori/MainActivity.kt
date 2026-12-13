@@ -70,7 +70,9 @@ import app.shiori.ui.windowWidthDp
 import com.ichi2.anki.api.AddContentApi
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -151,6 +153,9 @@ class MainActivity : ComponentActivity() {
         // A recommended dictionary finished importing (possibly while Settings was closed).
         lifecycleScope.launch {
             container.downloads.imports.collect { refreshDictionaries(); dictReload++ }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { HotkeyService.recordingChanges.collect { refresh() } }
         }
         setContent { SumiTheme { ui?.let { Root(it) } } }
         val notificationsGranted =
