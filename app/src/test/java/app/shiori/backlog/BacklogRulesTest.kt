@@ -103,4 +103,12 @@ class BacklogRulesTest {
         assertEquals(0, containedDistance("良好よ", "OKI良好よ"))
         assertEquals(1, containedDistance("良好よ", "OKB好よ"))
     }
+
+    @Test fun `the game's readings above a line don't count`() {
+        assertEquals(key("予定兵装スペックは――"), key("よてい」へいそう\n予定兵装スペックは――"))
+        assertEquals(Verdict.SAME_AS_NEWEST, judge(key("よてい」へいそう\n予定兵装スペックは――"), listOf(key("いく:よう\n予定兵装スペックは一"))))
+        // A kana line as long as the kanji one is dialogue, not a reading.
+        assertEquals("主任どうです", key("主任\nどうです"))
+        assertEquals("そうですか", key("そうですか"))
+    }
 }

@@ -88,24 +88,27 @@ private fun padded(from: Int, to: Int, sampleCount: Int, sampleRate: Int): IntRa
  */
 data class LineOnset(val from: Int, val to: Int, val cutOff: Int?)
 
-/** Segments closer than this belong to one line's voice when picking a line's clip. */
-private const val ONSET_GAP_MS = 600
+/** Without the next line to bound it, speech this far apart is taken for another line's. */
+private const val ONSET_GAP_NO_CUTOFF_MS = 1_500
 
 /**
  * The clip of one backlog line from the speech [segments] of a span of [sampleCount] samples: it starts at the first
- * segment that starts inside [onset], so a line without voice never takes the tail of the previous line's. It continues
- * through the following segments less than 600 ms apart, none of which may start at or after the cut-off; the last one
- * kept is kept whole. Padded 250 ms each side, at most 12 s from the start. Null when no segment starts in the window.
+ * segment that starts inside [onset], so a line without voice never takes the tail of the previous line's. With a
+ * cut-off it runs through every following segment that starts before it, however long the pauses (one subtitle often
+ * holds two sentences with a dramatic pause between); without one, through segments less than
+ * [ONSET_GAP_NO_CUTOFF_MS] apart. The last one kept is kept whole. Padded 250 ms each side, at most 12 s from the start.
+ * Null when no segment starts in the window.
  */
 fun pickLineClip(segments: List<IntRange>, sampleCount: Int, sampleRate: Int, onset: LineOnset): IntRange? {
     val first = segments.indexOfFirst { it.first in onset.from..onset.to }
     if (first < 0) return null
-    val gap = sampleRate * ONSET_GAP_MS / 1000
+    val gap = sampleRate * ONSET_GAP_NO_CUTOFF_MS / 1000
     var last = first
     while (last + 1 < segments.size) {
         val next = segments[last + 1]
-        if (next.first - (segments[last].last + 1) >= gap) break
-        if (onset.cutOff != null && next.first >= onset.cutOff) break
+        if (onset.cutOff != null) {
+            if (next.first >= onset.cutOff) break
+        } else if (next.first - (segments[last].last + 1) >= gap) break
         last++
     }
     val clip = padded(segments[first].first, segments[last].last + 1, sampleCount, sampleRate)

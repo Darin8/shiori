@@ -1,13 +1,24 @@
 package app.shiori.backlog
 
+import app.shiori.layout.isKanjiChar
+
 /** What to do with a pass's text against the entries already kept. */
 enum class Verdict { SKIP, ADD, UPDATE_NEWEST, SAME_AS_NEWEST }
 
 /** The pass's OCR lines, each trimmed, joined with newlines in the order given; blank lines are dropped. */
 fun entryText(lines: List<String>): String = lines.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
-/** The text with all whitespace removed: what two passes are compared on. */
-fun textKey(text: String): String = text.filterNot { it.isWhitespace() }
+/**
+ * What two passes are compared on: the text without whitespace and without lines that look like the game's own readings
+ * (no kanji, shorter than a line with kanji). Those are read differently every pass (よてい」へいそう, いく:よう) and
+ * would make one line look like two.
+ */
+fun textKey(text: String): String {
+    val lines = text.split('\n')
+    val longestWithKanji = lines.filter { l -> l.any(::isKanjiChar) }.maxOfOrNull { it.length } ?: 0
+    return lines.filter { l -> l.any(::isKanjiChar) || l.length >= longestWithKanji }
+        .joinToString("") { l -> l.filterNot { it.isWhitespace() } }
+}
 
 /** How many of the newest entries a re-shown text is compared with. */
 const val RECENT_COMPARED = 5

@@ -87,12 +87,20 @@ class SpeechSegmentsTest {
         assertNull(pickLineClip(emptyList(), 100_000, rate, onset(10_000, 20_000)))
     }
 
-    @Test fun `following segments join under 600 ms and not at 600 ms`() {
+    @Test fun `without a next line, following segments join under 1500 ms and not at 1500 ms`() {
         val pad = rate / 4
-        val joined = listOf(10_000 until 20_000, 29_599 until 35_000)
-        assertEquals((10_000 - pad) until (35_000 + pad), pickLineClip(joined, 100_000, rate, onset(0, 12_000)))
-        val apart = listOf(10_000 until 20_000, 29_600 until 35_000)
+        val gap = rate * 3 / 2
+        val joined = listOf(10_000 until 20_000, (20_000 + gap - 1) until 60_000)
+        assertEquals((10_000 - pad) until (60_000 + pad), pickLineClip(joined, 100_000, rate, onset(0, 12_000)))
+        val apart = listOf(10_000 until 20_000, (20_000 + gap) until 60_000)
         assertEquals((10_000 - pad) until (20_000 + pad), pickLineClip(apart, 100_000, rate, onset(0, 12_000)))
+    }
+
+    @Test fun `with a next line, two sentences of one subtitle are kept however long the pause`() {
+        val pad = rate / 4
+        // せっかく起きてもらったんだけど―― (pause) 今回も起動実験なの: a 2 s pause, both before the next line appeared.
+        val segs = listOf(10_000 until 40_000, (40_000 + 2 * rate) until 110_000)
+        assertEquals((10_000 - pad) until (110_000 + pad), pickLineClip(segs, 200_000, rate, onset(0, 12_000, cutOff = 150_000)))
     }
 
     @Test fun `the next line's voice is left out and the last segment is kept past the cut-off`() {
