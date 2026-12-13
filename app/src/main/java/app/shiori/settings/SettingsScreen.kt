@@ -174,6 +174,11 @@ private fun PageContent(page: SettingsPage, s: SetupUi, host: SettingsHost, modi
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 16.dp),
             )
+            Text(
+                "Voice detection with Silero VAD (MIT licence).",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }

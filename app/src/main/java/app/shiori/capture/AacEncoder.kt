@@ -16,24 +16,6 @@ object AacEncoder {
     private const val BIT_RATE = 48_000
     private const val TIMEOUT_US = 10_000L
 
-    /**
-     * Trims [pcm] to its latest voice line ([pickVoiceLine]) and encodes that to [out]. False, with no file left, when
-     * the audio is silent or encoding fails. Blocking.
-     */
-    fun encodeVoiceLine(pcm: ShortArray, sampleRate: Int, out: File): Boolean {
-        val range = pickVoiceLine(pcm, sampleRate) ?: return false
-        return try {
-            encode(pcm.copyOfRange(range.first, range.last + 1), sampleRate, out)
-            true
-        } catch (e: IOException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
-        } catch (e: IllegalStateException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
-        } catch (e: IllegalArgumentException) {
-            Log.w(LOG_TAG, "game audio: encoding failed", e); out.delete(); false
-        }
-    }
-
     /** Blocking; throws [IOException] or [IllegalStateException] when the codec or muxer fails. */
     fun encode(pcm: ShortArray, sampleRate: Int, out: File) {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1).apply {

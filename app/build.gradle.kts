@@ -71,6 +71,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // The desktop runtime lets unit tests run the bundled speech model on the JVM.
+    testImplementation(libs.onnxruntime.jvm)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)

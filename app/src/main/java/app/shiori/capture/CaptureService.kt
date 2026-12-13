@@ -46,7 +46,7 @@ class CaptureService : Service() {
     private var imageThread: HandlerThread? = null
 
     /** Records the game's sound while the "Record game audio" setting is on; read by the overlay when it makes a card. */
-    val gameAudio = GameAudio()
+    val gameAudio by lazy { GameAudio(container.voiceClips) }
     private val prefs: SharedPreferences by lazy { container.prefs }
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == AppPrefs.GAME_AUDIO) syncGameAudio()

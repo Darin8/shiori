@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import app.shiori.LOG_TAG
-import app.shiori.capture.AacEncoder
 import app.shiori.capture.PcmSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,14 +27,14 @@ import java.nio.file.StandardCopyOption
  * game audio is recorded, its voice clip, kept in [dir] so they survive a restart. The one owner of that data: changes
  * are queued and applied in order on [io]; [entries] is the newest-first result.
  *
- * A clip covers the sound from just before its line appeared until the next line appeared, [WINDOW_MS] passed, or the
+ * A clip is the speech in the sound from just before its line appeared until the next line appeared, [WINDOW_MS] passed, or the
  * recording stopped ([flushAudio]); [audio] gives the recording while there is one.
  */
 class Backlog(
     private val dir: File,
     private val scope: CoroutineScope,
+    private val encodeVoice: (pcm: ShortArray, sampleRate: Int, out: File) -> Boolean,
     private val audio: () -> PcmSource? = { null },
-    private val encodeVoice: (pcm: ShortArray, sampleRate: Int, out: File) -> Boolean = AacEncoder::encodeVoiceLine,
     private val writeScreenshot: (Bitmap, File) -> Unit = ::writeJpeg,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,

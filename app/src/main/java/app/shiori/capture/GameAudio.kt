@@ -23,7 +23,7 @@ import java.util.concurrent.Executors
  * Keeps the last [SECONDS] of the game's sound in memory while a capture session runs, and cuts the latest voice line
  * out of it for a card. RECORD_AUDIO must be granted before [start]. Games that forbid playback capture yield silence.
  */
-class GameAudio : PcmSource {
+class GameAudio(private val clips: VoiceClips) : PcmSource {
     private val ring = PcmRing(SAMPLE_RATE * SECONDS)
     private var job: Job? = null
     private var record: AudioRecord? = null
@@ -112,11 +112,11 @@ class GameAudio : PcmSource {
         ring.clear()
     }
 
-    /** The latest voice line as an .m4a in [dir], or null when nothing was recorded, the buffer is silent or encoding fails. */
+    /** The latest voice line as an .m4a in [dir], or null when nothing was recorded, it holds no speech or encoding fails. */
     suspend fun voiceLine(dir: File): File? = withContext(Dispatchers.Default) {
         val file = File(dir, "shiori_voice_${System.currentTimeMillis()}.m4a")
         dir.mkdirs()
-        if (AacEncoder.encodeVoiceLine(ring.snapshot(), SAMPLE_RATE, file)) file else null
+        if (clips.encodeLatestLine(ring.snapshot(), SAMPLE_RATE, file)) file else null
     }
 
     companion object {

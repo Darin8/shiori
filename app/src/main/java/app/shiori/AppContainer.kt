@@ -14,6 +14,8 @@ import app.shiori.book.Library
 import app.shiori.book.LibraryRepository
 import app.shiori.capture.CaptureService
 import app.shiori.capture.CapturedFrameHolder
+import app.shiori.capture.SileroSpeechDetector
+import app.shiori.capture.VoiceClips
 import app.shiori.dict.Deinflector
 import app.shiori.dict.DictSearch
 import app.shiori.dict.DictionaryDb
@@ -64,9 +66,15 @@ class AppContainer(private val app: Application) {
     val libraryRepository by lazy { LibraryRepository(library, scope) }
     val dictionaries by lazy { DictionaryRepository(dictionaryDb) }
 
+    val speechDetector by lazy { SileroSpeechDetector { app.assets.open("silero/silero_vad.onnx").use { it.readBytes() } } }
+    val voiceClips by lazy { VoiceClips(speechDetector) }
+
     val captureFrames = CapturedFrameHolder()
     val backlog by lazy {
-        Backlog(File(app.filesDir, "backlog"), scope, audio = { CaptureService.instance?.gameAudio?.takeIf { it.recording } })
+        Backlog(
+            File(app.filesDir, "backlog"), scope, voiceClips::encodeWindow,
+            audio = { CaptureService.instance?.gameAudio?.takeIf { it.recording } },
+        )
     }
     val translation by lazy { TranslationController(prefs, scope) }
 }
