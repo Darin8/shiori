@@ -596,7 +596,7 @@ class OcrSessionTest {
     }
 
     @Test
-    fun `real passes that read text report their lines, fake and empty ones do not`() = runTest {
+    fun `real passes report their lines, empty ones included, fake ones do not`() = runTest {
         val seen = mutableListOf<Triple<Bitmap, List<String>, String?>>()
         var found = listOf(line("はい", 0f))
         val s = session(ocr = OcrEngine { found }, onLines = { b, l, p -> seen += Triple(b, l.map { it.text }, p) })
@@ -607,8 +607,10 @@ class OcrSessionTest {
         assertEquals("com.game", seen[0].third)
         found = emptyList()
         s.onHotkey(); advanceUntilIdle()
+        assertEquals(2, seen.size)
+        assertEquals(emptyList<String>(), seen[1].second)
         s.debugFakePass { frame to listOf(line("ふぇいく", 0f)) }; runCurrent()
-        assertEquals(1, seen.size)
+        assertEquals(2, seen.size)
         s.stop()
     }
 

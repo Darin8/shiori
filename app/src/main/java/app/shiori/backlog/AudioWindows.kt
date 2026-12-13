@@ -1,40 +1,70 @@
 package app.shiori.backlog
 
 /**
- * The span of game sound that belongs to the newest entry: it opens when the entry is created and closes when the next
- * entry is created, after a maximum length, or when the recording stops, whichever comes first. Only the newest entry has
- * one open. Thread-safe.
+ * Where in the game sound each backlog line appeared. A line is only noticed by a pass of the screen reader, so it
+ * appeared after the pass before it ([Closed.before]) and was seen by the pass that created its entry
+ * ([Closed.detect]); its voice starts in between. The line after it appeared after its own `before`, which is the
+ * [Closed.cutOff] of this one. Positions are absolute sample positions of the recording. Thread-safe.
  */
 class AudioWindows {
-    /** The entry [entryId] owns the sound from absolute position [from] on. */
-    data class Window(val entryId: Long, val from: Long)
+    /** The newest entry: no line has followed it yet. */
+    data class Window(val entryId: Long, val before: Long, val detect: Long)
 
-    /** A window that closed: cut [from] until [to]. */
-    data class Closed(val entryId: Long, val from: Long, val to: Long)
+    /** A line whose clip can be cut: [cutOff] is null when no next line was seen. */
+    data class Closed(val entryId: Long, val before: Long, val detect: Long, val cutOff: Long?)
 
+    private var lastPass: Long? = null
     private var open: Window? = null
+    private val pending = ArrayList<Closed>()
 
-    /** Opens the window of [entryId] at [from], replacing any open one (close that first to keep its sound). */
+    /** A pass that created no entry ran at [position]. */
     @Synchronized
-    fun open(entryId: Long, from: Long) {
-        open = Window(entryId, from)
+    fun pass(position: Long) {
+        lastPass = position
     }
 
     /**
-     * Closes the open window at [position], cut to at most [maxLength] samples; null when none is open, or when
-     * [entryId] is given and the open window belongs to another entry.
+     * A pass at [position] created the entry [entryId]. The window before it, if any, now ends where this line
+     * appeared; it is returned and kept as pending until [take]n.
      */
     @Synchronized
-    fun close(position: Long, maxLength: Long, entryId: Long? = null): Closed? {
-        val w = open ?: return null
-        if (entryId != null && w.entryId != entryId) return null
-        open = null
-        return Closed(w.entryId, w.from, minOf(position, w.from + maxLength).coerceAtLeast(w.from))
+    fun appear(entryId: Long, position: Long): Closed? {
+        val before = lastPass ?: position
+        val closed = open?.let { Closed(it.entryId, it.before, it.detect, before) }?.also { pending += it }
+        open = Window(entryId, before, position)
+        lastPass = position
+        return closed
     }
 
-    /** Forgets the open window without closing it. */
+    /** Removes and returns the pending window of [entryId]; null when it was already taken. */
+    @Synchronized
+    fun take(entryId: Long): Closed? {
+        val i = pending.indexOfFirst { it.entryId == entryId }
+        return if (i < 0) null else pending.removeAt(i)
+    }
+
+    /** Closes the newest window when it belongs to [entryId], with no next line. */
+    @Synchronized
+    fun closeOpen(entryId: Long): Closed? {
+        val w = open?.takeIf { it.entryId == entryId } ?: return null
+        open = null
+        return Closed(w.entryId, w.before, w.detect, null)
+    }
+
+    /** Removes and returns every window, oldest first: the pending ones, then the newest with no next line. */
+    @Synchronized
+    fun takeAll(): List<Closed> {
+        val all = pending.toList() + listOfNotNull(open?.let { Closed(it.entryId, it.before, it.detect, null) })
+        pending.clear()
+        open = null
+        return all
+    }
+
+    /** Forgets every window and the last pass. */
     @Synchronized
     fun drop() {
         open = null
+        pending.clear()
+        lastPass = null
     }
 }

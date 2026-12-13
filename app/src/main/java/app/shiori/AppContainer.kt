@@ -72,7 +72,7 @@ class AppContainer(private val app: Application) {
     val captureFrames = CapturedFrameHolder()
     val backlog by lazy {
         Backlog(
-            File(app.filesDir, "backlog"), scope, voiceClips::encodeWindow,
+            File(app.filesDir, "backlog"), scope, voiceClips::encodeLine,
             audio = { CaptureService.instance?.gameAudio?.takeIf { it.recording } },
         )
     }

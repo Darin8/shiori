@@ -5,42 +5,52 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AudioWindowsTest {
-    private val max = 1000L
-
-    @Test fun `closing with nothing open gives nothing`() {
-        assertNull(AudioWindows().close(500, max))
+    @Test fun `the first line has no pass before it`() {
+        val w = AudioWindows()
+        assertNull(w.appear(1, 500))
+        assertEquals(AudioWindows.Closed(1, 500, 500, null), w.closeOpen(1))
     }
 
-    @Test fun `a window closes at the given position`() {
+    @Test fun `the pass before a line is the last one, whatever it read`() {
         val w = AudioWindows()
-        w.open(1, 100)
-        assertEquals(AudioWindows.Closed(1, 100, 600), w.close(600, max))
-        assertNull(w.close(700, max))
-    }
-
-    @Test fun `a window never runs past the maximum length`() {
-        val w = AudioWindows()
-        w.open(1, 100)
-        assertEquals(AudioWindows.Closed(1, 100, 1100), w.close(50_000, max))
+        w.appear(1, 100)
+        w.pass(300); w.pass(600)
+        assertNull(w.take(1))
+        val closed = w.appear(2, 900)
+        assertEquals(AudioWindows.Closed(1, 100, 100, 600), closed)
+        assertEquals(closed, w.take(1))
+        assertNull(w.take(1))
+        assertEquals(AudioWindows.Closed(2, 600, 900, null), w.closeOpen(2))
     }
 
     @Test fun `closing for another entry leaves the window open`() {
         val w = AudioWindows()
-        w.open(2, 100)
-        assertNull(w.close(500, max, entryId = 1))
-        assertEquals(AudioWindows.Closed(2, 100, 500), w.close(500, max, entryId = 2))
+        w.appear(2, 100)
+        assertNull(w.closeOpen(1))
+        assertEquals(AudioWindows.Closed(2, 100, 100, null), w.closeOpen(2))
+        assertNull(w.closeOpen(2))
     }
 
-    @Test fun `a position before the start gives an empty window`() {
+    @Test fun `taking all gives the pending windows then the newest, once`() {
         val w = AudioWindows()
-        w.open(1, 100)
-        assertEquals(AudioWindows.Closed(1, 100, 100), w.close(40, max))
+        w.appear(1, 100); w.pass(200); w.appear(2, 300); w.pass(350); w.appear(3, 400)
+        assertEquals(
+            listOf(
+                AudioWindows.Closed(1, 100, 100, 200),
+                AudioWindows.Closed(2, 200, 300, 350),
+                AudioWindows.Closed(3, 350, 400, null),
+            ),
+            w.takeAll(),
+        )
+        assertEquals(emptyList<AudioWindows.Closed>(), w.takeAll())
     }
 
-    @Test fun `dropping forgets the window`() {
+    @Test fun `dropping forgets windows and the last pass`() {
         val w = AudioWindows()
-        w.open(1, 100)
+        w.appear(1, 100); w.appear(2, 300)
         w.drop()
-        assertNull(w.close(500, max))
+        assertEquals(emptyList<AudioWindows.Closed>(), w.takeAll())
+        assertNull(w.appear(3, 900))
+        assertEquals(AudioWindows.Closed(3, 900, 900, null), w.closeOpen(3))
     }
 }

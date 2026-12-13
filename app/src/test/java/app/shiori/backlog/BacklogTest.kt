@@ -1,6 +1,7 @@
 package app.shiori.backlog
 
 import android.graphics.Bitmap
+import app.shiori.capture.LineOnset
 import app.shiori.capture.PcmSource
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,7 +41,7 @@ class BacklogTest {
         }
     }
 
-    private class Encoded(val samples: Int, val rate: Int)
+    private class Encoded(val samples: Int, val rate: Int, val onset: LineOnset)
 
     private val encoded = mutableListOf<Encoded>()
     private var silent = false
@@ -49,8 +50,8 @@ class BacklogTest {
 
     private fun TestScope.backlog(): Backlog = Backlog(
         dir, backgroundScope, audio = { source },
-        encodeVoice = { pcm, rate, out ->
-            encoded += Encoded(pcm.size, rate)
+        encodeVoice = { pcm, rate, onset, out ->
+            encoded += Encoded(pcm.size, rate, onset)
             if (!silent) out.writeText("m4a")
             !silent
         },
@@ -141,42 +142,88 @@ class BacklogTest {
         assertEquals(listOf("一行目です"), b.texts())
     }
 
-    @Test fun `a line gets the sound from just before it appeared until the next line appeared`() = runTest {
+    @Test fun `a line is cut once the next one has appeared and its voice had time to end`() = runTest {
         val src = FakeSource().also { source = it }
         val b = backlog()
         src.position = 2000; b.offer("一行目です"); runCurrent()
+        src.position = 3000; b.add(frame, emptyList()); runCurrent()
+        src.position = 4000; b.offer("一行目です"); runCurrent()
         src.position = 5000; b.offer("二行目です"); runCurrent()
-        // 1500 until 4500: half a second before each line.
-        assertEquals(listOf(3000), encoded.map { it.samples })
-        assertEquals(1000, encoded.single().rate)
+        assertTrue(encoded.isEmpty())
+        src.position = 5500
+        advanceTimeBy(500); runCurrent()
+        // The first line had no pass before it, so its voice starts within 0.5 s of its detection at 2000.
+        val e = encoded.single()
+        assertEquals(1000, e.rate)
+        assertEquals(4000, e.samples) // 1500 until 5500
+        assertEquals(LineOnset(from = 0, to = 1000, cutOff = 2500), e.onset)
         val (second, first) = b.entries.value
         assertTrue(first.hasAudio)
         assertFalse(second.hasAudio)
         assertTrue(File(dir, "${first.id}.m4a").exists())
     }
 
-    @Test fun `a clip closes after twelve seconds`() = runTest {
+    @Test fun `the pass before a line is the last one even when it read nothing or only repeats`() = runTest {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        src.position = 1000; b.offer("一行目です"); runCurrent()
+        src.position = 2000; b.add(frame, emptyList())
+        src.position = 3000; b.add(frame, listOf("あ"))
+        src.position = 4000; b.offer("一行目です")
+        src.position = 10_000; b.offer("二行目です"); runCurrent()
+        // Already long after the cut-off: cut at once.
+        val e = encoded.single()
+        // The pass before the second line was the repeat at 4000; the span is 500 until the position 10000.
+        assertEquals(LineOnset(from = 0, to = 1000, cutOff = 3500), e.onset)
+        assertEquals(9500, e.samples)
+    }
+
+    @Test fun `a growing text keeps the onset of its first pass`() = runTest {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        src.position = 1000; b.offer("こんにち"); runCurrent()
+        src.position = 2000; b.offer("こんにちは、元気"); runCurrent()
+        src.position = 4000
+        b.flushAudio(src); runCurrent()
+        assertEquals(listOf(LineOnset(from = 0, to = 1000, cutOff = null)), encoded.map { it.onset })
+        assertEquals(listOf(3500), encoded.map { it.samples })
+    }
+
+    @Test fun `the passes of a growing text still count as passes before the next line`() = runTest {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        src.position = 1000; b.offer("こんにち"); runCurrent()
+        src.position = 2000; b.offer("こんにちは、元気"); runCurrent()
+        src.position = 9000; b.offer("次の行です"); runCurrent()
+        assertEquals(listOf(LineOnset(from = 0, to = 1000, cutOff = 1500)), encoded.map { it.onset })
+    }
+
+    @Test fun `a clip with no next line is cut fifteen seconds after its line was seen`() = runTest {
         val src = FakeSource().also { source = it }
         val b = backlog()
         src.position = 1000; b.offer("一行目です"); runCurrent()
         src.position = 100_000
-        advanceTimeBy(11_999); runCurrent()
+        advanceTimeBy(14_999); runCurrent()
         assertTrue(encoded.isEmpty())
         advanceTimeBy(2); runCurrent()
-        assertEquals(listOf(12_000), encoded.map { it.samples })
+        // From 0.5 s before to 12.75 s after the detection.
+        assertEquals(listOf(13_250), encoded.map { it.samples })
         assertTrue(b.entries.value.single().hasAudio)
     }
 
-    @Test fun `a clip closes when the recording stops`() = runTest {
+    @Test fun `a clip closes when the recording stops, the waiting ones with it`() = runTest {
         val src = FakeSource().also { source = it }
         val b = backlog()
         src.position = 1000; b.offer("一行目です"); runCurrent()
-        src.position = 4000
+        src.position = 2900; b.add(frame, emptyList())
+        src.position = 3000; b.offer("二行目です"); runCurrent()
+        assertTrue(encoded.isEmpty())
+        src.position = 3500
         b.flushAudio(src); runCurrent()
-        assertEquals(listOf(3500), encoded.map { it.samples })
-        assertTrue(b.entries.value.single().hasAudio)
+        assertEquals(listOf(LineOnset(0, 1000, 2400), LineOnset(0, 1100, null)), encoded.map { it.onset })
+        assertTrue(b.entries.value.all { it.hasAudio })
         advanceTimeBy(20_000); runCurrent()
-        assertEquals(1, encoded.size)
+        assertEquals(2, encoded.size)
     }
 
     @Test fun `a window already overwritten gives no clip`() = runTest {
@@ -187,6 +234,15 @@ class BacklogTest {
         b.flushAudio(src); runCurrent()
         assertTrue(encoded.isEmpty())
         assertFalse(b.entries.value.single().hasAudio)
+    }
+
+    @Test fun `a window clipped by the ring is measured from where the sound really starts`() = runTest {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        src.position = 1000; b.offer("一行目です"); runCurrent()
+        src.position = 4000; src.oldest = 700
+        b.flushAudio(src); runCurrent()
+        assertEquals(LineOnset(from = -200, to = 800, cutOff = null), encoded.single().onset)
     }
 
     @Test fun `a silent window leaves no clip file`() = runTest {
@@ -218,13 +274,14 @@ class BacklogTest {
         assertEquals(setOf("index.json"), files())
     }
 
-    @Test fun `a growing text keeps its clip window`() = runTest {
+    @Test fun `clearing cancels the cut of a line that was waiting`() = runTest {
         val src = FakeSource().also { source = it }
         val b = backlog()
-        src.position = 1000; b.offer("こんにち"); runCurrent()
-        src.position = 2000; b.offer("こんにちは、元気"); runCurrent()
-        src.position = 4000
-        b.flushAudio(src); runCurrent()
-        assertEquals(listOf(3500), encoded.map { it.samples })
+        src.position = 1000; b.offer("一行目です"); runCurrent()
+        src.position = 1100; b.offer("二行目です"); runCurrent()
+        b.clear(); runCurrent()
+        src.position = 10_000
+        advanceTimeBy(20_000); runCurrent()
+        assertTrue(encoded.isEmpty())
     }
 }

@@ -66,24 +66,61 @@ class SpeechSegmentsTest {
         assertEquals(true, s.single().last + 1 <= 21 * w - 100)
     }
 
-    @Test fun `window clip runs from the first speech to the last with 250 ms around`() {
+    private fun onset(from: Int, to: Int, cutOff: Int? = null) = LineOnset(from, to, cutOff)
+
+    @Test fun `a line clip starts at the first speech that starts in the onset window`() {
         val pad = rate / 4
-        val clip = pickWindowClip(listOf(20_000 until 30_000, 50_000 until 60_000), 100_000, rate)!!
-        assertEquals((20_000 - pad) until (60_000 + pad), clip)
+        val clip = pickLineClip(listOf(20_000 until 30_000, 35_000 until 40_000), 100_000, rate, onset(15_000, 25_000))!!
+        assertEquals((20_000 - pad) until (40_000 + pad), clip)
     }
 
-    @Test fun `window clip is clamped to the window`() {
-        assertEquals(0 until 10_000, pickWindowClip(listOf(1000 until 9000), 10_000, rate))
+    @Test fun `speech that started before the onset window is the previous line's and is left out`() {
+        val pad = rate / 4
+        val segs = listOf(5_000 until 14_000, 40_000 until 50_000)
+        // The first one ends inside the window but started before it; the gap to the next is over 600 ms.
+        assertEquals((40_000 - pad) until (50_000 + pad), pickLineClip(segs, 100_000, rate, onset(10_000, 45_000)))
     }
 
-    @Test fun `window clip keeps the earliest 12 s`() {
-        val clip = pickWindowClip(listOf(10_000 until 20_000, 300_000 until 310_000), 400_000, rate)!!
+    @Test fun `a line with no speech starting in the window gets no clip`() {
+        assertNull(pickLineClip(listOf(5_000 until 14_000), 100_000, rate, onset(10_000, 20_000)))
+        assertNull(pickLineClip(listOf(30_000 until 40_000), 100_000, rate, onset(10_000, 20_000)))
+        assertNull(pickLineClip(emptyList(), 100_000, rate, onset(10_000, 20_000)))
+    }
+
+    @Test fun `following segments join under 600 ms and not at 600 ms`() {
+        val pad = rate / 4
+        val joined = listOf(10_000 until 20_000, 29_599 until 35_000)
+        assertEquals((10_000 - pad) until (35_000 + pad), pickLineClip(joined, 100_000, rate, onset(0, 12_000)))
+        val apart = listOf(10_000 until 20_000, 29_600 until 35_000)
+        assertEquals((10_000 - pad) until (20_000 + pad), pickLineClip(apart, 100_000, rate, onset(0, 12_000)))
+    }
+
+    @Test fun `the next line's voice is left out and the last segment is kept past the cut-off`() {
+        val pad = rate / 4
+        // The segment 40_000..60_000 started before the cut-off and runs past it; 60_100 starts after it.
+        val segs = listOf(10_000 until 20_000, 25_000 until 60_000, 60_100 until 70_000)
+        assertEquals((10_000 - pad) until (60_000 + pad), pickLineClip(segs, 100_000, rate, onset(0, 12_000, cutOff = 50_000)))
+        assertEquals((10_000 - pad) until (70_000 + pad), pickLineClip(segs, 100_000, rate, onset(0, 12_000)))
+    }
+
+    @Test fun `a segment starting exactly at the cut-off belongs to the next line`() {
+        val pad = rate / 4
+        val segs = listOf(10_000 until 20_000, 22_000 until 30_000)
+        assertEquals((10_000 - pad) until (20_000 + pad), pickLineClip(segs, 100_000, rate, onset(0, 12_000, cutOff = 22_000)))
+    }
+
+    @Test fun `a line clip is clamped to the span`() {
+        assertEquals(0 until 10_000, pickLineClip(listOf(1000 until 9000), 10_000, rate, onset(0, 5_000)))
+    }
+
+    @Test fun `a line clip keeps the earliest 12 s`() {
+        val segs = listOf(10_000 until 100_000, 100_100 until 300_000)
+        val clip = pickLineClip(segs, 400_000, rate, onset(0, 20_000))!!
         assertEquals(10_000 - rate / 4, clip.first)
         assertEquals(rate * 12, clip.count())
     }
 
     @Test fun `no speech gives no clip`() {
-        assertNull(pickWindowClip(emptyList(), 100_000, rate))
         assertNull(pickLatestLine(emptyList(), 100_000, rate))
     }
 

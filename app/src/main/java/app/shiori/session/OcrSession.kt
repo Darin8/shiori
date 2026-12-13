@@ -233,7 +233,7 @@ class OcrSession(
             }
             val t2 = now()
             if (!mayShow(startEpoch, fake != null)) return Result.Dropped
-            if (fake == null && lines.isNotEmpty()) onLines(frame, lines, pkg)
+            if (fake == null) onLines(frame, lines, pkg)
             // A live pass that found the same text (boxes within a few px) leaves the overlay untouched: no window churn.
             val same = fake == null && !manual && sameContent(shownLines, lines)
             if (!same) ui.update(frame, lines) {

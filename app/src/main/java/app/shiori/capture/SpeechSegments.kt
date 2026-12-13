@@ -83,12 +83,32 @@ private fun padded(from: Int, to: Int, sampleCount: Int, sampleRate: Int): IntRa
 }
 
 /**
- * The clip for a window that starts when a line appeared: first speech start to last speech end, padded, at most 12 s
- * from the start (the line has just appeared, so its beginning matters). Null when there is no speech.
+ * Where a line's voice may start in an extracted span (sample indices): between [from] and [to] inclusive, and the
+ * [cutOff] from which the next line's voice may start (null while there is no next line).
  */
-fun pickWindowClip(segments: List<IntRange>, sampleCount: Int, sampleRate: Int): IntRange? {
-    if (segments.isEmpty()) return null
-    val clip = padded(segments.first().first, segments.last().last + 1, sampleCount, sampleRate)
+data class LineOnset(val from: Int, val to: Int, val cutOff: Int?)
+
+/** Segments closer than this belong to one line's voice when picking a line's clip. */
+private const val ONSET_GAP_MS = 600
+
+/**
+ * The clip of one backlog line from the speech [segments] of a span of [sampleCount] samples: it starts at the first
+ * segment that starts inside [onset], so a line without voice never takes the tail of the previous line's. It continues
+ * through the following segments less than 600 ms apart, none of which may start at or after the cut-off; the last one
+ * kept is kept whole. Padded 250 ms each side, at most 12 s from the start. Null when no segment starts in the window.
+ */
+fun pickLineClip(segments: List<IntRange>, sampleCount: Int, sampleRate: Int, onset: LineOnset): IntRange? {
+    val first = segments.indexOfFirst { it.first in onset.from..onset.to }
+    if (first < 0) return null
+    val gap = sampleRate * ONSET_GAP_MS / 1000
+    var last = first
+    while (last + 1 < segments.size) {
+        val next = segments[last + 1]
+        if (next.first - (segments[last].last + 1) >= gap) break
+        if (onset.cutOff != null && next.first >= onset.cutOff) break
+        last++
+    }
+    val clip = padded(segments[first].first, segments[last].last + 1, sampleCount, sampleRate)
     val max = sampleRate * CLIP_MAX_MS / 1000
     return if (clip.count() > max) clip.first until clip.first + max else clip
 }

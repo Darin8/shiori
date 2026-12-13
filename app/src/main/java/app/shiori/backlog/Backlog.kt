@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import app.shiori.LOG_TAG
+import app.shiori.capture.LineOnset
 import app.shiori.capture.PcmSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -27,20 +28,23 @@ import java.nio.file.StandardCopyOption
  * game audio is recorded, its voice clip, kept in [dir] so they survive a restart. The one owner of that data: changes
  * are queued and applied in order on [io]; [entries] is the newest-first result.
  *
- * A clip is the speech in the sound from just before its line appeared until the next line appeared, [WINDOW_MS] passed, or the
- * recording stopped ([flushAudio]); [audio] gives the recording while there is one.
+ * A clip is the line's own voice: the speech that starts between the pass before the line was seen and the pass that saw it,
+ * through to where that speech ends, but not the voice of the next line (see [pickLineClip]). It is cut once the next line
+ * has been seen and its speech has had time to end, [CLIP_TIMEOUT_MS] after the line was seen, or when the recording stops
+ * ([flushAudio]); [audio] gives the recording while there is one.
  */
 class Backlog(
     private val dir: File,
     private val scope: CoroutineScope,
-    private val encodeVoice: (pcm: ShortArray, sampleRate: Int, out: File) -> Boolean,
+    private val encodeVoice: (pcm: ShortArray, sampleRate: Int, onset: LineOnset, out: File) -> Boolean,
     private val audio: () -> PcmSource? = { null },
     private val writeScreenshot: (Bitmap, File) -> Unit = ::writeJpeg,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private sealed interface Command {
-        class Add(val frame: Bitmap, val text: String) : Command
+        class Add(val frame: Bitmap, val text: String, val position: Long?) : Command
+        class Pass(val position: Long) : Command
         class AttachAudio(val id: Long) : Command
         data object Clear : Command
     }
@@ -73,10 +77,17 @@ class Backlog(
         }
     }
 
-    /** Offers the text of a pass and its [frame]; kept unless it repeats what is already there. Returns at once. */
+    /**
+     * Offers a pass with its [frame] and the [lines] it read, none when it read nothing; kept unless the text repeats what
+     * is already there. Every pass is offered, so the sound position of each is known. Returns at once.
+     */
     fun add(frame: Bitmap, lines: List<String>) {
+        val position = audio()?.position
         val text = entryText(lines)
-        if (textKey(text).length >= MIN_KEY_LENGTH) commands.trySend(Command.Add(frame, text))
+        when {
+            textKey(text).length >= MIN_KEY_LENGTH -> commands.trySend(Command.Add(frame, text, position))
+            position != null -> commands.trySend(Command.Pass(position))
+        }
     }
 
     fun clear() {
@@ -86,7 +97,7 @@ class Backlog(
     /** The recording [source] is about to stop: closes the open clip window now, while its sound is still there. */
     fun flushAudio(source: PcmSource) {
         timeout?.cancel()
-        closeWindow(source, source.position, null)
+        windows.takeAll().forEach { cutClip(source, it) }
     }
 
     /** The screenshot of [entry] scaled down to at most [maxWidth] px wide; null when it can't be read. */
@@ -127,17 +138,19 @@ class Backlog(
 
     private fun handle(c: Command) {
         when (c) {
-            is Command.Add -> handleAdd(c.frame, c.text)
+            is Command.Add -> handleAdd(c.frame, c.text, c.position)
+            is Command.Pass -> windows.pass(c.position)
             is Command.AttachAudio -> handleAttach(c.id)
             Command.Clear -> handleClear()
         }
     }
 
-    private fun handleAdd(frame: Bitmap, text: String) {
+    private fun handleAdd(frame: Bitmap, text: String, position: Long?) {
         val kept = _entries.value
         when (judge(textKey(text), kept.map { textKey(it.text) })) {
-            Verdict.SKIP -> Unit
+            Verdict.SKIP -> position?.let(windows::pass)
             Verdict.UPDATE_NEWEST -> {
+                position?.let(windows::pass)
                 val newest = kept.first()
                 dir.mkdirs()
                 writeScreenshot(frame, shotFile(newest.id))
@@ -149,16 +162,16 @@ class Backlog(
                 dir.mkdirs()
                 writeScreenshot(frame, shotFile(id))
                 lastId = id
-                val source = audio()
-                val start = source?.let { (it.position - LEAD_MS * it.sampleRate / 1000).coerceAtLeast(0) }
                 timeout?.cancel()
-                if (source != null && start != null) closeWindow(source, start, null) else windows.drop()
+                val previous = position?.let { windows.appear(id, it) }
+                if (position == null) windows.drop()
                 publish(listOf(BacklogEntry(id, text, time, time, hasAudio = false)) + kept)
-                if (start != null) {
-                    windows.open(id, start)
+                if (position != null) {
+                    previous?.let(::scheduleCut)
                     timeout = scope.launch {
-                        delay(WINDOW_MS)
-                        audio()?.let { closeWindow(it, it.position, id) }
+                        delay(CLIP_TIMEOUT_MS)
+                        val source = audio() ?: return@launch
+                        windows.closeOpen(id)?.let { cutClip(source, it) }
                     }
                 }
             }
@@ -183,15 +196,39 @@ class Backlog(
         old.forEach { deleteFiles(it.id) }
     }
 
-    /** Closes the open clip window at [end] and encodes its sound in the background; the entry gets it when done. */
-    private fun closeWindow(source: PcmSource, end: Long, entryId: Long?) {
-        val w = windows.close(end, source.sampleRate * WINDOW_MS / 1000, entryId) ?: return
-        val pcm = source.extract(w.from, w.to) ?: return
-        scope.launch(io) {
-            val file = audioFile(w.entryId)
-            if (encodeVoice(pcm, source.sampleRate, file)) commands.trySend(Command.AttachAudio(w.entryId)) else file.delete()
+    /** Cuts the clip of [window] once [CUT_WAIT_MS] have passed since the next line appeared (or [MAX_SPAN_MS] since it was seen), so a voice still talking isn't truncated. */
+    private fun scheduleCut(window: AudioWindows.Closed) {
+        val source = audio() ?: return
+        val latest = window.detect + source.msToSamples(MAX_SPAN_MS)
+        val ready = minOf((window.cutOff ?: window.detect) + source.msToSamples(CUT_WAIT_MS), latest)
+        val wait = (ready - source.position) * 1000 / source.sampleRate
+        scope.launch {
+            if (wait > 0) delay(wait)
+            val current = audio()
+            val taken = windows.take(window.entryId)
+            if (current != null && taken != null) cutClip(current, taken)
         }
     }
+
+    /** Encodes the voice of [window] in the background; the entry gets the clip when done. */
+    private fun cutClip(source: PcmSource, window: AudioWindows.Closed) {
+        val end = minOf(source.position, window.detect + source.msToSamples(MAX_SPAN_MS))
+        val from = (window.before - source.msToSamples(LEAD_MS)).coerceAtLeast(0)
+        val pcm = source.extract(from, end) ?: return
+        // extract() clips to what is still held, so the span starts where its length says.
+        val start = end - pcm.size
+        val onset = LineOnset(
+            from = (window.before - source.msToSamples(LEAD_MS) - start).toInt(),
+            to = (window.detect + source.msToSamples(TRAIL_MS) - start).toInt(),
+            cutOff = window.cutOff?.let { (it - start).toInt() },
+        )
+        scope.launch(io) {
+            val file = audioFile(window.entryId)
+            if (encodeVoice(pcm, source.sampleRate, onset, file)) commands.trySend(Command.AttachAudio(window.entryId)) else file.delete()
+        }
+    }
+
+    private fun PcmSource.msToSamples(ms: Long) = ms * sampleRate / 1000
 
     /** Makes [list] (newest first) the backlog: oldest entries past the cap go, files of dropped entries with them. */
     private fun publish(list: List<BacklogEntry>) {
@@ -236,10 +273,16 @@ class Backlog(
 
     companion object {
         const val MAX_ENTRIES = 100
-        /** A clip never runs longer than this. */
-        const val WINDOW_MS = 12_000L
-        /** A clip starts this long before its line appeared: the voice often starts first. */
+        /** A line's voice may start this long before the pass that preceded its detection: the voice often starts first. */
         private const val LEAD_MS = 500L
+        /** ... and this long after the pass that detected it. */
+        private const val TRAIL_MS = 500L
+        /** A clip is cut this long after the pass before the next line appeared. */
+        private const val CUT_WAIT_MS = 1_500L
+        /** The longest clip (12 s), its start up to [TRAIL_MS] after detection, and its padding. */
+        private const val MAX_SPAN_MS = 12_000L + TRAIL_MS + 250L
+        /** With no next line, the clip is cut this long after its line was seen. */
+        private const val CLIP_TIMEOUT_MS = 15_000L
         private const val INDEX = "index.json"
     }
 }
