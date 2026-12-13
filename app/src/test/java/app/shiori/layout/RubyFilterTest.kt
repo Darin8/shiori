@@ -82,4 +82,17 @@ class RubyFilterTest {
         assertEquals(listOf(a, b), dropRuby(listOf(a, b)))
         assertEquals(emptyList<OcrLine>(), dropRuby(emptyList()))
     }
+
+    @Test fun rubyMisreadWithPunctuationIsStillDropped() {
+        for (t in listOf("よてい」へいそう", "いく:よう", "ぬしかたちぶんなん、さぎょう", "「ゅつりょく「ていじょう")) {
+            val ruby = line(t, 100f, 84f, 160f, 100f)
+            assertEquals(t, listOf(body), dropRuby(listOf(ruby, body)))
+        }
+    }
+
+    @Test fun aSmallLineWithKanjiOrLatinIsKept() {
+        assertEquals(2, dropRuby(listOf(line("きょう日", 100f, 84f, 160f, 100f), body)).size)
+        assertEquals(2, dropRuby(listOf(line("OKよ", 100f, 84f, 160f, 100f), body)).size)
+        assertEquals(2, dropRuby(listOf(line("「」", 100f, 84f, 160f, 100f), body)).size)
+    }
 }

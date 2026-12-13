@@ -17,7 +17,8 @@ private const val MAX_INTRUSION = 0.5f
 private const val MAX_GAP = 0.75f
 
 /**
- * Removes furigana that the detector read as separate lines: a kana-only line much thinner than a kanji line of the
+ * Removes furigana that the detector read as separate lines: a line of kana (stray punctuation allowed, since small
+ * readings over a moving background often come back with 「, 、 or : in them) much thinner than a kanji line of the
  * same orientation that it sits directly above (horizontal) or to the right of (vertical) and overlaps along the
  * reading direction. Kept lines keep their order.
  */
@@ -27,7 +28,7 @@ fun dropRuby(lines: List<OcrLine>): List<OcrLine> {
     return lines.filterNot { r -> isKanaOnly(r.text) && bases.any { b -> b !== r && annotates(r, b) } }
 }
 
-private fun isKanaOnly(text: String) = text.isNotBlank() && text.all { isKanaChar(it) || it.isWhitespace() }
+private fun isKanaOnly(text: String) = text.any(::isKanaChar) && text.none { isKanjiChar(it) || it.isLetterOrDigit() && !isKanaChar(it) }
 
 private fun thickness(l: OcrLine) = if (l.vertical) l.box.width else l.box.height
 
