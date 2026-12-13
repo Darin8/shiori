@@ -1,5 +1,12 @@
 package app.shiori.ui
 
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.WindowInsets
@@ -94,6 +101,20 @@ fun Modifier.focusRing(shape: Shape): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val ring = if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier
     this.onFocusChanged { focused = it.hasFocus }.then(ring)
+}
+
+/**
+ * Bottom padding for the part of the keyboard that covers this element. [imePadding] pads by the whole keyboard height,
+ * which is too much for content that ends above something else (the navigation bar): it left an empty band above the
+ * keyboard. This measures the gap between the element's bottom and the window's and pads only by what overlaps.
+ */
+fun Modifier.keyboardPadding(): Modifier = composed {
+    val density = LocalDensity.current
+    val keyboard = WindowInsets.ime.getBottom(density)
+    val root = LocalView.current.rootView
+    var gapBelow by remember { mutableIntStateOf(0) }
+    this.onGloballyPositioned { gapBelow = (root.height - it.boundsInWindow().bottom).toInt().coerceAtLeast(0) }
+        .padding(bottom = with(density) { (keyboard - gapBelow).coerceAtLeast(0).toDp() })
 }
 
 /** Insets left over for a screen's content: the navigation suite already covers the edge it sits on. */

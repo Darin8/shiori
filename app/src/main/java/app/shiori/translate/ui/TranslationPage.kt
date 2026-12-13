@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import app.shiori.ui.keyboardPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -93,7 +93,7 @@ fun TranslationPage(
 
     Column(
         modifier
-            .imePadding()
+            .keyboardPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = margin, vertical = 8.dp)
             .widthIn(max = 560.dp),

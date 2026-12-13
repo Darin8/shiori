@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import app.shiori.ui.keyboardPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -169,7 +169,7 @@ fun DictionaryScreen(host: DictionaryHost) {
     }
 
     val left: @Composable (Modifier) -> Unit = { modifier ->
-        Column(modifier.imePadding()) {
+        Column(modifier.keyboardPadding()) {
             SearchField(
                 query, { query = it }, onSearch = { addRecent(q); focusManager.clearFocus() }, focus,
                 Modifier.padding(horizontal = screenMargin(), vertical = 8.dp).widthIn(max = 720.dp).fillMaxWidth().align(Alignment.CenterHorizontally),
