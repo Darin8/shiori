@@ -3,6 +3,8 @@ package app.shiori.layout
 import app.shiori.ocr.Box
 import app.shiori.ocr.OcrLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RubyFilterTest {
@@ -99,5 +101,10 @@ class RubyFilterTest {
     @Test fun aReadingWithALongVowelReadAsIchiIsStillDropped() {
         val ruby = line("りかい一でき", 100f, 84f, 160f, 100f)
         assertEquals(listOf(body), dropRuby(listOf(ruby, body)))
+    }
+
+    @Test fun `一 counts as a misread bar only after kana`() {
+        assertTrue(isKanaOnly("りかい一でき"))
+        assertFalse(isKanaOnly("一つ"))
     }
 }

@@ -25,6 +25,17 @@ class OwnReadingsTest {
         assertEquals(emptyList<Any>(), dropOwnReadings(listOf(own), listOf(mark)))
     }
 
+    @Test fun `a line of the game's own kana in the band is kept`() {
+        // The first line of a two-line subtitle sits where the readings of the second line's kanji are drawn.
+        val game = line("そう――いつかあなたにも", Box(200f, 472f, 700f, 494f))
+        assertEquals(listOf(game), dropOwnReadings(listOf(game), listOf(mark)))
+    }
+
+    @Test fun `a misread reading is still dropped`() {
+        val own = line("じつけん", Box(305f, 472f, 375f, 494f))
+        assertEquals(emptyList<OcrLine>(), dropOwnReadings(listOf(own), listOf(mark)))
+    }
+
     @Test fun `kanji text in the band is kept`() {
         val l = line("実験", Box(305f, 472f, 375f, 494f))
         assertEquals(listOf(l), dropOwnReadings(listOf(l), listOf(mark)))

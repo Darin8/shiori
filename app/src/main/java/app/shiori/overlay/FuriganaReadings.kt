@@ -1,6 +1,9 @@
 package app.shiori.overlay
 
 import app.shiori.anki.isKnownWord
+import app.shiori.backlog.MIN_MISSED_PART
+import app.shiori.backlog.sameLine
+import app.shiori.backlog.textKey
 import app.shiori.dict.Lookup
 import app.shiori.layout.isKanaChar
 import app.shiori.layout.isKanjiChar
@@ -17,6 +20,57 @@ data class RubyRun(val start: Int, val end: Int, val reading: String)
 
 /** A reading placed on the screen: [box] is the union of its characters' boxes in frame pixels, [thickness] the line's. */
 data class RubyMark(val reading: String, val box: Box, val vertical: Boolean, val thickness: Float)
+
+/**
+ * A line's readings as drawn over the game, held until that line changes. [votes] counts how often each text was read
+ * for it, so the readings follow the text read most often rather than a misread first one.
+ */
+class HeldReadings(val line: OcrLine, val marks: List<RubyMark>, val votes: Map<String, Int> = mapOf(textKey(line.text) to 1))
+
+/** A line that needs readings, with the votes it carries over from the readings it replaces. */
+class PendingReadings(val line: OcrLine, val votes: Map<String, Int> = mapOf(textKey(line.text) to 1))
+
+/** Share of the smaller box two reads must overlap to be the same line in the same place. */
+private const val SAME_PLACE = 0.6f
+
+/**
+ * Which of [held] still belong to one of [lines], and which lines need readings of their own. Each pass reads a line
+ * with slightly different boxes and sometimes a misread character; redrawing every time made readings flicker and
+ * shift, so the same line read again in the same place keeps the readings already drawn. They are redone only when
+ * another text has now been read more often than the one they were made for, or a fuller read shows a part detection
+ * had missed. Held readings whose line is gone are dropped, so none stay over empty space.
+ */
+fun carryReadings(held: List<HeldReadings>, lines: List<OcrLine>): Pair<List<HeldReadings>, List<PendingReadings>> {
+    val left = held.toMutableList()
+    val kept = ArrayList<HeldReadings>()
+    val fresh = ArrayList<PendingReadings>()
+    for (line in lines) {
+        val key = textKey(line.text)
+        val match = left.firstOrNull { h ->
+            val old = textKey(h.line.text)
+            overlapShare(h.line.box, line.box) >= SAME_PLACE && sameLine(old, key) && key.length < old.length + MIN_MISSED_PART
+        }
+        if (match == null) {
+            fresh += PendingReadings(line)
+            continue
+        }
+        left.remove(match)
+        val votes = match.votes + (key to (match.votes[key] ?: 0) + 1)
+        val shownVotes = votes[textKey(match.line.text)] ?: 0
+        if ((votes[key] ?: 0) > shownVotes) fresh += PendingReadings(line, votes)
+        else kept += HeldReadings(match.line, match.marks, votes)
+    }
+    return kept to fresh
+}
+
+/** Overlap of [a] and [b] as a share of the smaller one's area. */
+private fun overlapShare(a: Box, b: Box): Float {
+    val w = min(a.right, b.right) - max(a.left, b.left)
+    val h = min(a.bottom, b.bottom) - max(a.top, b.top)
+    if (w <= 0f || h <= 0f) return 0f
+    val smaller = min(a.width * a.height, b.width * b.height)
+    return if (smaller <= 0f) 0f else w * h / smaller
+}
 
 /** Reading size relative to the line thickness. */
 private const val FILL = 0.45f

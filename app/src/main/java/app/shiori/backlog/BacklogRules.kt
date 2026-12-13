@@ -89,7 +89,7 @@ fun sameLine(a: String, b: String): Boolean {
 }
 
 /** A same-line read this many characters longer or shorter than the newest has a part the other missed. */
-private const val MIN_MISSED_PART = 4
+internal const val MIN_MISSED_PART = 4
 
 /** Below this many characters two keys are too short to call a near match the same line. */
 private const val MIN_FUZZY_LENGTH = 3

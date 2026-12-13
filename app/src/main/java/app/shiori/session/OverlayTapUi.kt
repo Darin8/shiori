@@ -21,6 +21,8 @@ import app.shiori.overlay.AddState
 import app.shiori.anki.KnownWords
 import app.shiori.overlay.EntryPopup
 import app.shiori.overlay.FuriganaReadings
+import app.shiori.overlay.HeldReadings
+import app.shiori.overlay.carryReadings
 import app.shiori.overlay.RubyMark
 import app.shiori.overlay.Hit
 import app.shiori.overlay.LineTranslation
@@ -60,6 +62,8 @@ class OverlayTapUi(
 
     override val popupOpen: Boolean get() = popupShown
 
+    /** Main thread only: the readings drawn per line, kept while their line stays on screen. */
+    private var held: List<HeldReadings> = emptyList()
     @Volatile private var readingsShown: List<RubyMark> = emptyList()
     override val drawnReadings: List<RubyMark> get() = readingsShown
 
@@ -96,28 +100,38 @@ class OverlayTapUi(
         shownLines = lines
         anki.invalidate()
         overlay.update(frame.width, frame.height, lines, onOutside = { clearSelection() }) { hit -> onTap(lines, hit) }
-        showReadings(emptyList())
         updateFurigana()
     }
 
     /** The "Furigana over game text" setting changed: show or hide the readings on the lines now on screen. */
     fun onFuriganaSettingChanged() {
-        main.post { updateFurigana() }
+        main.post {
+            held = emptyList()
+            updateFurigana()
+        }
     }
 
-    /** Main thread only. Readings come from the dictionary, so they are computed off-thread and dropped if the lines moved on. */
+    /**
+     * Main thread only. Lines read again keep the readings already drawn ([carryReadings]); new lines get theirs from the
+     * dictionary off-thread, dropped if the lines moved on meanwhile.
+     */
     private fun updateFurigana() {
         val seq = ++furiganaSeq
         furiganaJob?.cancel()
         furiganaJob = null
         val lines = shownLines
         if (!furiganaEnabled() || lines.isEmpty()) {
+            held = emptyList()
             showReadings(emptyList())
             return
         }
+        val (kept, fresh) = carryReadings(held, lines)
+        held = kept
+        showReadings(kept.flatMap { it.marks })
+        if (fresh.isEmpty()) return
         furiganaJob = scope.launch(Dispatchers.Default) {
-            val marks = try {
-                readings.marksFor(lines) { ensureActive() }
+            val added = try {
+                fresh.map { p -> HeldReadings(p.line, readings.marksFor(listOf(p.line)) { ensureActive() }, p.votes) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SQLiteException) {
@@ -127,7 +141,12 @@ class OverlayTapUi(
                 Log.e(LOG_TAG, "furigana lookup failed", e)
                 emptyList()
             }
-            main.post { if (seq == furiganaSeq) showReadings(marks) }
+            main.post {
+                if (seq == furiganaSeq) {
+                    held = kept + added
+                    showReadings(held.flatMap { it.marks })
+                }
+            }
         }
     }
 
@@ -141,6 +160,7 @@ class OverlayTapUi(
             furiganaSeq++
             furiganaJob?.cancel()
             furiganaJob = null
+            held = emptyList()
             shownLines = emptyList()
             anki.invalidate()
             setPopup(null)
