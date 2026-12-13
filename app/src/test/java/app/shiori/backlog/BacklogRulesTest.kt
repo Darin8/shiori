@@ -111,4 +111,12 @@ class BacklogRulesTest {
         for (t in listOf("略布KOSーMOSです", "開発名称KPーX", "00\nおはようKOS.MOS\n調子はどう", "OK良好よ", "はい"))
             assertEquals(t, Verdict.ADD, judge(key(t), emptyList()))
     }
+
+    // From the Nova: detection kept losing the first line over a bright background, and the partial read won the vote.
+    @Test fun `a fuller read replaces the newest and a partial read is skipped`() {
+        val whole = key("現在は模擬戦用筐体の為\n出力は定常出力の22%が限界値となっています")
+        val part = key("出力は定常出力の22%が限界値となっています")
+        assertEquals(Verdict.UPDATE_NEWEST, judge(whole, listOf(part)))
+        assertEquals(Verdict.SKIP, judge(part, listOf(whole)))
+    }
 }

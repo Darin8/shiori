@@ -33,7 +33,9 @@ fun isJapaneseLine(key: String): Boolean =
  * Decides on [key] against the keys of the kept entries, newest first. Text that isn't mostly Japanese is skipped.
  * - the newest is its start (typewriter text still appearing): replace the newest;
  * - it is the start of the newest (text fading out): skip;
- * - the newest read again, exactly or with OCR noise ([sameLine]): one more reading of the newest;
+ * - the newest read again, exactly or with OCR noise ([sameLine]): one more reading of the newest, unless one of the
+ *   two holds a part the other missed (detection often loses a line over a bright background): a fuller read replaces
+ *   the newest and a partial one is skipped, so partial reads can't outvote the whole line;
  * - the same line as any of the [RECENT_COMPARED] newest (a dialogue box shown again): skip;
  * - otherwise a new entry.
  */
@@ -44,7 +46,11 @@ fun judge(key: String, recentKeys: List<String>): Verdict {
         key == newest -> Verdict.SAME_AS_NEWEST
         key.startsWith(newest) -> Verdict.UPDATE_NEWEST
         newest.startsWith(key) -> Verdict.SKIP
-        sameLine(key, newest) -> Verdict.SAME_AS_NEWEST
+        sameLine(key, newest) -> when {
+            key.length >= newest.length + MIN_MISSED_PART -> Verdict.UPDATE_NEWEST
+            newest.length >= key.length + MIN_MISSED_PART -> Verdict.SKIP
+            else -> Verdict.SAME_AS_NEWEST
+        }
         recentKeys.take(RECENT_COMPARED).any { sameLine(key, it) } -> Verdict.SKIP
         else -> Verdict.ADD
     }
@@ -64,6 +70,9 @@ fun sameLine(a: String, b: String): Boolean {
     val allowed = if (short.length >= MIN_MISREAD_LENGTH) (short.length * NOISE_FRACTION).toInt() else 0
     return short.length >= long.length * MIN_CONTAINED_FRACTION && containedDistance(short, long) <= allowed
 }
+
+/** A same-line read this many characters longer or shorter than the newest has a part the other missed. */
+private const val MIN_MISSED_PART = 4
 
 /** Below this many characters two keys are too short to call a near match the same line. */
 private const val MIN_FUZZY_LENGTH = 3
