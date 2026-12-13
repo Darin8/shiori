@@ -1,6 +1,7 @@
 package app.shiori.backlog.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
@@ -37,7 +38,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.shiori.backlog.BacklogEntry
 import app.shiori.backlog.ClipSpan
@@ -52,6 +63,9 @@ import kotlin.math.roundToInt
 
 private const val BARS = 240
 private const val MIN_SELECTION_MS = 300L
+
+/** How far one D-pad press or accessibility action moves a handle. */
+private const val NUDGE_MS = 100L
 
 private enum class Handle { START, END }
 
@@ -169,7 +183,11 @@ fun ClipSheet(host: BacklogHost, entry: BacklogEntry, onDismiss: () -> Unit) {
 
 private fun seconds(sample: Int, rate: Int): String = "%.1f s".format(sample.toFloat() / rate)
 
-/** The span's loudness as bars, the selection shaded and a handle at each edge that can be dragged (48dp wide to grab). */
+/**
+ * The span's loudness as bars, the selection shaded and a handle at each edge. A touch moves the nearer handle to it and
+ * drags it. With a D-pad or keyboard, left and right move the active handle (drawn larger) and centre/Enter switches it;
+ * TalkBack gets the same moves as actions.
+ */
 @Composable
 private fun Waveform(span: ClipSpan, from: Int, to: Int, playhead: Float?, onChange: (Int, Int) -> Unit, minSamples: Int) {
     val peaks = remember(span) { waveformPeaks(span.pcm, BARS) }
@@ -181,30 +199,57 @@ private fun Waveform(span: ClipSpan, from: Int, to: Int, playhead: Float?, onCha
     val cursor = MaterialTheme.colorScheme.tertiary
     val track = MaterialTheme.colorScheme.surfaceContainerHighest
     val total = span.pcm.size
+    var active by remember { mutableStateOf(Handle.START) }
+    fun move(handle: Handle, sample: Int) {
+        active = handle
+        when (handle) {
+            Handle.START -> onChangeNow(sample.coerceIn(0, currentTo - minSamples), currentTo)
+            Handle.END -> onChangeNow(currentFrom, sample.coerceIn(currentFrom + minSamples, total))
+        }
+    }
+    val step = (NUDGE_MS * span.sampleRate / 1000).toInt()
+    fun nudge(handle: Handle, by: Int): Boolean {
+        move(handle, (if (handle == Handle.START) currentFrom else currentTo) + by)
+        return true
+    }
     Canvas(
         Modifier
             .fillMaxWidth()
             .height(112.dp)
+            .semantics {
+                contentDescription = "Voice clip from ${seconds(from, span.sampleRate)} to ${seconds(to, span.sampleRate)}"
+                customActions = listOf(
+                    CustomAccessibilityAction("Start earlier") { nudge(Handle.START, -step) },
+                    CustomAccessibilityAction("Start later") { nudge(Handle.START, step) },
+                    CustomAccessibilityAction("End earlier") { nudge(Handle.END, -step) },
+                    CustomAccessibilityAction("End later") { nudge(Handle.END, step) },
+                )
+            }
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (e.key) {
+                    Key.DirectionLeft -> nudge(active, -step)
+                    Key.DirectionRight -> nudge(active, step)
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        active = if (active == Handle.START) Handle.END else Handle.START
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusRing(RectangleShape)
+            .focusable()
             .pointerInput(span) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val grab = 24.dp.toPx()
                     fun x(sample: Int) = sample.toFloat() / total * size.width
-                    val toStart = abs(down.position.x - x(currentFrom))
-                    val toEnd = abs(down.position.x - x(currentTo))
-                    val handle = when {
-                        toStart <= grab && toStart <= toEnd -> Handle.START
-                        toEnd <= grab -> Handle.END
-                        else -> return@awaitEachGesture
-                    }
+                    fun sampleAt(px: Float) = (px / size.width * total).roundToInt()
+                    val handle = if (abs(down.position.x - x(currentFrom)) <= abs(down.position.x - x(currentTo))) Handle.START else Handle.END
                     down.consume()
+                    move(handle, sampleAt(down.position.x))
                     drag(down.id) { change ->
                         change.consume()
-                        val sample = (change.position.x / size.width * total).roundToInt()
-                        when (handle) {
-                            Handle.START -> onChangeNow(sample.coerceIn(0, currentTo - minSamples), currentTo)
-                            Handle.END -> onChangeNow(currentFrom, sample.coerceIn(currentFrom + minSamples, total))
-                        }
+                        move(handle, sampleAt(change.position.x))
                     }
                 }
             },
@@ -221,10 +266,10 @@ private fun Waveform(span: ClipSpan, from: Int, to: Int, playhead: Float?, onCha
                 Offset(i * slot + slot * 0.15f, (size.height - h) / 2), Size(slot * 0.7f, h),
             )
         }
-        for (edge in listOf(from, to)) {
+        for ((handle, edge) in listOf(Handle.START to from, Handle.END to to)) {
             val ex = x(edge.toFloat())
             drawRect(selection, Offset(ex - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
-            drawCircle(selection, 8.dp.toPx(), Offset(ex, size.height / 2))
+            drawCircle(selection, (if (handle == active) 10 else 7).dp.toPx(), Offset(ex, size.height / 2))
         }
         playhead?.let { drawRect(cursor, Offset(x(it) - 1.dp.toPx(), 0f), Size(2.dp.toPx(), size.height)) }
     }

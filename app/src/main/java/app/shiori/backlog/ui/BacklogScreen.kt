@@ -274,7 +274,7 @@ private fun BacklogCard(
                             IconButton(
                                 onClick = { host.player.stop(); adjusting = true },
                                 modifier = Modifier.focusRing(CircleShape),
-                            ) { Icon(painterResource(R.drawable.ic_content_cut), contentDescription = "Adjust clip") }
+                            ) { Icon(painterResource(R.drawable.ic_content_cut), contentDescription = "Adjust voice clip") }
                         }
                     }
                 }
