@@ -149,4 +149,9 @@ class SpeechSegmentsTest {
         assertEquals(300_000 + rate / 4, clip.last + 1)
         assertEquals(rate * 12, clip.count())
     }
+
+    @Test fun `speech starting after the cut-off is the next line's even inside this line's window`() {
+        // The windows overlap when lines come close together; each stretch of speech goes to one line only.
+        assertNull(pickLineClip(listOf(15_000 until 20_000), 100_000, rate, onset(10_000, 30_000, cutOff = 14_000)))
+    }
 }

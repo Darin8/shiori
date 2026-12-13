@@ -71,7 +71,7 @@ class BacklogTest {
         io = StandardTestDispatcher(testScheduler),
         now = { 1_000_000 + currentTime },
         // The tests' spans start where a line's voice may start; the app keeps more sound before that for hand cuts.
-        spanLeadMs = 500,
+        spanLeadMs = 1_300,
     )
 
     private fun Backlog.offer(text: String) = add(frame, listOf(text))
@@ -166,11 +166,11 @@ class BacklogTest {
         assertTrue(encoded.isEmpty())
         src.position = 7000
         advanceTimeBy(2000); runCurrent()
-        // The first line had no pass before it, so its voice starts within 0.5 s of its detection at 2000.
+        // The first line had no pass before it, so its voice starts within 1.3 s before its detection at 2000.
         val e = encoded.single()
         assertEquals(1000, e.rate)
-        assertEquals(5500, e.samples) // 1500 until 7000
-        assertEquals(LineOnset(from = 0, to = 1000, cutOff = 2500), e.onset)
+        assertEquals(6300, e.samples) // 700 until 7000
+        assertEquals(LineOnset(from = 0, to = 1800, cutOff = 2000), e.onset)
         val (second, first) = b.entries.value
         assertTrue(first.hasAudio)
         assertFalse(second.hasAudio)
@@ -187,9 +187,9 @@ class BacklogTest {
         src.position = 10_000; b.offer("二行目です"); runCurrent()
         // Already long after the cut-off: cut at once.
         val e = encoded.single()
-        // The pass before the second line was the repeat at 4000; the span is 500 until the position 10000.
-        assertEquals(LineOnset(from = 0, to = 1000, cutOff = 3500), e.onset)
-        assertEquals(9500, e.samples)
+        // The pass before the second line was the repeat at 4000; the span is from 0 (the lead reaches before the held sound) until the position 10000.
+        assertEquals(LineOnset(from = -300, to = 1500, cutOff = 2700), e.onset)
+        assertEquals(10000, e.samples)
     }
 
     @Test fun `a growing text keeps the onset of its first pass`() = runTest {
@@ -199,8 +199,8 @@ class BacklogTest {
         src.position = 2000; b.offer("こんにちは、元気"); runCurrent()
         src.position = 4000
         b.flushAudio(src); runCurrent()
-        assertEquals(listOf(LineOnset(from = 0, to = 1000, cutOff = null)), encoded.map { it.onset })
-        assertEquals(listOf(3500), encoded.map { it.samples })
+        assertEquals(listOf(LineOnset(from = -300, to = 1500, cutOff = null)), encoded.map { it.onset })
+        assertEquals(listOf(4000), encoded.map { it.samples })
     }
 
     @Test fun `the passes of a growing text still count as passes before the next line`() = runTest {
@@ -209,7 +209,7 @@ class BacklogTest {
         src.position = 1000; b.offer("こんにち"); runCurrent()
         src.position = 2000; b.offer("こんにちは、元気"); runCurrent()
         src.position = 9000; b.offer("次の行です"); runCurrent()
-        assertEquals(listOf(LineOnset(from = 0, to = 1000, cutOff = 1500)), encoded.map { it.onset })
+        assertEquals(listOf(LineOnset(from = -300, to = 1500, cutOff = 700)), encoded.map { it.onset })
     }
 
     @Test fun `a clip with no next line is cut fifteen seconds after its line was seen`() = runTest {
@@ -220,8 +220,8 @@ class BacklogTest {
         advanceTimeBy(14_999); runCurrent()
         assertTrue(encoded.isEmpty())
         advanceTimeBy(2); runCurrent()
-        // From 0.5 s before to 12.75 s after the detection.
-        assertEquals(listOf(13_250), encoded.map { it.samples })
+        // From the start of the held sound (the lead reaches before it) to 12.75 s after the detection.
+        assertEquals(listOf(13_750), encoded.map { it.samples })
         assertTrue(b.entries.value.single().hasAudio)
     }
 
@@ -234,7 +234,7 @@ class BacklogTest {
         assertTrue(encoded.isEmpty())
         src.position = 3500
         b.flushAudio(src); runCurrent()
-        assertEquals(listOf(LineOnset(0, 1000, 2400), LineOnset(0, 1100, null)), encoded.map { it.onset })
+        assertEquals(listOf(LineOnset(-300, 1500, 1600), LineOnset(0, 1900, null)), encoded.map { it.onset })
         assertTrue(b.entries.value.all { it.hasAudio })
         advanceTimeBy(20_000); runCurrent()
         assertEquals(2, encoded.size)
@@ -256,7 +256,7 @@ class BacklogTest {
         src.position = 1000; b.offer("一行目です"); runCurrent()
         src.position = 4000; src.oldest = 700
         b.flushAudio(src); runCurrent()
-        assertEquals(LineOnset(from = -200, to = 800, cutOff = null), encoded.single().onset)
+        assertEquals(LineOnset(from = -1000, to = 800, cutOff = null), encoded.single().onset)
     }
 
     @Test fun `a silent window leaves no clip file`() = runTest {
@@ -310,9 +310,9 @@ class BacklogTest {
         src.position = 6000; b.offer("了解しました、始めます"); runCurrent()
         src.position = 9500
         advanceTimeBy(4000); runCurrent()
-        // One clip: onset from the first read (detected at 2000, span from 1500), cut off where the next line could appear (3500).
+        // One clip: onset from the first read (detected at 2000, span from 700), cut off 1.3 s before the pass before the next line (3500).
         val e = encoded.single()
-        assertEquals(LineOnset(from = 0, to = 1000, cutOff = 2000), e.onset)
+        assertEquals(LineOnset(from = 0, to = 1800, cutOff = 1500), e.onset)
     }
 
     /** One line cut on flush: a 3500-sample span (1500 until 5000) with the fake's clip at 500 until 3000. */
@@ -328,10 +328,10 @@ class BacklogTest {
         val (_, e) = cutOneLine()
         assertTrue(e.hasSpan)
         assertEquals(500L, e.clipFromMs)
-        assertEquals(3000L, e.clipToMs)
+        assertEquals(3800L, e.clipToMs)
         assertEquals(e.clipFromMs, e.autoFromMs)
         assertEquals(e.clipToMs, e.autoToMs)
-        assertEquals(3500, sounds["${e.id}.span.m4a"]!!.pcm.size)
+        assertEquals(4300, sounds["${e.id}.span.m4a"]!!.pcm.size)
         assertTrue(File(dir, "${e.id}.span.m4a").exists())
     }
 
@@ -377,17 +377,17 @@ class BacklogTest {
     @Test fun `loadSpan gives the sound with the saved and the automatic range`() = runTest {
         val (b, e) = cutOneLine()
         val span = b.loadSpan(e.id)!!
-        assertEquals(3500, span.pcm.size)
+        assertEquals(4300, span.pcm.size)
         assertEquals(1000, span.sampleRate)
-        assertEquals(500 to 3000, span.from to span.to)
-        assertEquals(500 to 3000, span.autoFrom to span.autoTo)
+        assertEquals(500 to 3800, span.from to span.to)
+        assertEquals(500 to 3800, span.autoFrom to span.autoTo)
     }
 
     @Test fun `without a clip the range is the middle three seconds and there is no automatic cut`() = runTest {
         silent = true
         val (b, e) = cutOneLine()
         val span = b.loadSpan(e.id)!!
-        assertEquals(250 to 3250, span.from to span.to)
+        assertEquals(650 to 3650, span.from to span.to)
         assertNull(span.autoFrom)
     }
 

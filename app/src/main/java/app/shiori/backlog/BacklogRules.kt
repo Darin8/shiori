@@ -70,7 +70,8 @@ fun sameLine(a: String, b: String): Boolean {
     if (a == b) return true
     val (short, long) = if (a.length <= b.length) a to b else b to a
     if (short.length < MIN_FUZZY_LENGTH) return false
-    if (long.length >= MIN_MISREAD_LENGTH && editDistance(a, b) <= (long.length * NOISE_FRACTION).toInt()) return true
+    val noise = (long.length * NOISE_FRACTION).toInt()
+    if (long.length >= MIN_MISREAD_LENGTH && (editDistance(a, b) <= noise || bagDistance(a, b) <= noise)) return true
     val allowed = if (short.length >= MIN_MISREAD_LENGTH) (short.length * NOISE_FRACTION).toInt() else 0
     return short.length >= long.length * MIN_CONTAINED_FRACTION && containedDistance(short, long) <= allowed
 }
@@ -85,7 +86,7 @@ private const val MIN_FUZZY_LENGTH = 3
 private const val MIN_MISREAD_LENGTH = 8
 
 /** Up to this share of a line's characters may be misread. */
-private const val NOISE_FRACTION = 0.25f
+private const val NOISE_FRACTION = 0.3f
 
 /** A line found inside a longer read is the same line only when it makes up at least this share of it. */
 private const val MIN_CONTAINED_FRACTION = 0.4f
@@ -102,6 +103,17 @@ internal fun editDistance(a: String, b: String): Int {
         prev = cur.also { cur = prev }
     }
     return prev[b.length]
+}
+
+/**
+ * How many characters the two hold differently, order ignored: the same lines read in another order (the detector
+ * sometimes returns a line twice, or the lines of a subtitle in a different order) count as the same text.
+ */
+internal fun bagDistance(a: String, b: String): Int {
+    val counts = HashMap<Char, Int>()
+    a.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+    b.forEach { counts[it] = (counts[it] ?: 0) - 1 }
+    return maxOf(counts.values.filter { it > 0 }.sum(), -counts.values.filter { it < 0 }.sum())
 }
 
 /** The fewest edits that turn [short] into some stretch of [long]. */

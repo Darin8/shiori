@@ -126,4 +126,11 @@ class BacklogRulesTest {
         assertEquals("もしかしたら", entryText(listOf("5944605%", "424AM!笠国", "もしかしたら")))
         assertEquals("でもねKOSMOS", entryText(listOf("でもねKOSMOS")))
     }
+
+    @Test fun `the same lines read in another order are the same line`() {
+        val a = key("アレン君\n前回の続き\n前回の続き手順277から始めてちょうだい")
+        val b = key("アレン君\n前回の続き手順277から始めてちょうだい\n前回の続き")
+        assertTrue(sameLine(a, b))
+        assertEquals(Verdict.SAME_AS_NEWEST, judge(key("昨TKOSMOSです"), listOf(key("略新KOSーMOSです"))))
+    }
 }

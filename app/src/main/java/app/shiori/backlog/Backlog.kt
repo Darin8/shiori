@@ -304,7 +304,8 @@ class Backlog(
         val onset = LineOnset(
             from = (window.before - source.msToSamples(LEAD_MS) - start).toInt(),
             to = (window.detect + source.msToSamples(TRAIL_MS) - start).toInt(),
-            cutOff = window.cutOff?.let { (it - start).toInt() },
+            // The next line's voice starts as early before its pass as this one's may.
+            cutOff = window.cutOff?.let { (it - source.msToSamples(LEAD_MS) - start).toInt() },
         )
         val rate = source.sampleRate
         scope.launch(io) {
@@ -373,8 +374,11 @@ class Backlog(
 
     companion object {
         const val MAX_ENTRIES = 100
-        /** A line's voice may start this long before the pass that preceded its detection: the voice often starts first. */
-        private const val LEAD_MS = 500L
+        /**
+         * A line's voice may start this long before the pass that preceded its detection: subtitles often appear after the
+         * voice has begun (up to about 1.3 s in Xenosaga, measured on its opening).
+         */
+        private const val LEAD_MS = 1_300L
         /** The kept sound starts this long before the pass before the line, so a hand cut can start before the automatic one. */
         private const val SPAN_LEAD_MS = 2_000L
         /** ... and this long after the pass that detected it. */

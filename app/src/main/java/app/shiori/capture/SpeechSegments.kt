@@ -100,7 +100,8 @@ private const val ONSET_GAP_NO_CUTOFF_MS = 1_500
  * Null when no segment starts in the window.
  */
 fun pickLineClip(segments: List<IntRange>, sampleCount: Int, sampleRate: Int, onset: LineOnset): IntRange? {
-    val first = segments.indexOfFirst { it.first in onset.from..onset.to }
+    val latestStart = onset.cutOff?.let { minOf(onset.to, it - 1) } ?: onset.to
+    val first = segments.indexOfFirst { it.first in onset.from..latestStart }
     if (first < 0) return null
     val gap = sampleRate * ONSET_GAP_NO_CUTOFF_MS / 1000
     var last = first
