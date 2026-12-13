@@ -164,7 +164,7 @@ fun DictionaryPage(
                             modifier = Modifier.weight(1f),
                         )
                         if (addable.isNotEmpty()) {
-                            TextButton(onClick = { downloads.startAll(addable) }, enabled = !busy, modifier = Modifier.focusRing(CircleShape)) {
+                            TextButton(onClick = { downloads.startAll(addable) }, modifier = Modifier.focusRing(CircleShape)) {
                                 Text("Add all")
                             }
                         }
@@ -174,7 +174,6 @@ fun DictionaryPage(
                     RecommendedRow(
                         r,
                         state = downloadStates[r.identity],
-                        canStart = !busy,
                         onDownload = { downloads.start(r) },
                         onCancel = { downloads.cancel(r) },
                     )
@@ -274,7 +273,6 @@ private fun DictionaryRow(
 private fun RecommendedRow(
     r: RecommendedDictionary,
     state: DownloadState?,
-    canStart: Boolean,
     onDownload: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -317,7 +315,7 @@ private fun RecommendedRow(
             when (state) {
                 is DownloadState.Importing -> Unit
                 is DownloadState.Queued, is DownloadState.Downloading -> TextButton(onClick = onCancel, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
-                else -> FilledTonalButton(onClick = onDownload, enabled = canStart, modifier = Modifier.focusRing(CircleShape)) {
+                else -> FilledTonalButton(onClick = onDownload, modifier = Modifier.focusRing(CircleShape)) {
                     if (error == null) {
                         Icon(painterResource(R.drawable.ic_file_download), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))

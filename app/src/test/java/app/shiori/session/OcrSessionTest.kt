@@ -326,7 +326,7 @@ class OcrSessionTest {
     }
 
     @Test
-    fun `an unchanged frame skips detection but still reports the pass with the lines on screen`() = runTest {
+    fun `an unchanged frame skips detection but still reports the pass, without text`() = runTest {
         mode = OcrMode.LIVE
         frameChanges = false
         val seen = mutableListOf<List<String>>()
@@ -337,7 +337,8 @@ class OcrSessionTest {
         assertEquals(3, log.count { it == "capture" })
         assertEquals(1, ocrs())
         assertEquals(1, passes())
-        assertEquals(listOf(listOf("はい"), listOf("はい"), listOf("はい")), seen)
+        // Repeating the text would count as more reads of it in the Backlog.
+        assertEquals(listOf(listOf("はい"), emptyList(), emptyList()), seen)
         assertEquals(2, log.count { it == "cost skip unchanged" })
         s.stop()
     }

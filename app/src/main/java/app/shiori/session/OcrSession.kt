@@ -80,8 +80,7 @@ class OcrSession(
     private val log: (String) -> Unit = { Log.i(LOG_TAG, it) },
     private val gate: LiveGate = LiveGate(),
 ) {
-    /** [Idle]: a live pass that found nothing new (frame unchanged, no text, or the text already shown). */
-    private enum class Result { Done, Idle, Busy, NoFrame, Dropped }
+    private enum class Result { Done, Busy, NoFrame, Dropped }
 
     private val busy = AtomicBoolean(false)
     @Volatile private var epoch = 0
@@ -231,10 +230,10 @@ class OcrSession(
             val regions = if (fake == null && !whole) region(pkg) else emptyList()
             if (fake == null && !manual && gate.unchanged(frame, regions)) {
                 if (!mayShow(startEpoch, false)) return Result.Dropped
-                // The pass still counts for the Backlog (it dates clips by pass), with the text that is still on screen.
-                onLines(frame, shownLines, pkg)
+                // Still offered, without text, so the Backlog can date clips by pass; repeating the text would count as more reads.
+                onLines(frame, emptyList(), pkg)
                 skipTick("unchanged")
-                return Result.Idle
+                return Result.Done
             }
             val soft = if (fake == null) software(frame) else frame
             var stats: PassStats? = null
@@ -268,7 +267,7 @@ class OcrSession(
                 t1 - t0, stats?.detectMs ?: 0, stats?.recogMs ?: (t2 - t1),
                 stats?.reused ?: 0, stats?.recognized ?: lines.size, t2 - t0,
             )
-            return if (lines.isEmpty() || same) Result.Idle else Result.Done
+            return Result.Done
         } catch (x: CancellationException) {
             throw x
         } catch (x: Throwable) {

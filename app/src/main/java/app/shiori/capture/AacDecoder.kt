@@ -16,6 +16,9 @@ class DecodedPcm(val pcm: ShortArray, val sampleRate: Int)
 object AacDecoder {
     private const val TIMEOUT_US = 10_000L
 
+    /** Waits for output in a row before a codec that never reports the end is given up on (about 5 s). */
+    private const val MAX_IDLE_WAITS = 500
+
     /** Blocking. Null, with the reason logged, when the file is missing, has no audio track or the codec fails. */
     fun decode(file: File): DecodedPcm? {
         val extractor = MediaExtractor()
@@ -54,6 +57,7 @@ object AacDecoder {
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
+        var idleWaits = 0
         while (!outputDone) {
             if (!inputDone) {
                 val index = codec.dequeueInputBuffer(TIMEOUT_US)
@@ -70,6 +74,11 @@ object AacDecoder {
                 }
             }
             val index = codec.dequeueOutputBuffer(info, TIMEOUT_US)
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                if (++idleWaits > MAX_IDLE_WAITS) throw IllegalStateException("decoder stopped producing output")
+            } else {
+                idleWaits = 0
+            }
             when {
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     val f = codec.outputFormat
