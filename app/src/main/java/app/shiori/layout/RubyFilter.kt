@@ -28,7 +28,9 @@ fun dropRuby(lines: List<OcrLine>): List<OcrLine> {
     return lines.filterNot { r -> isKanaOnly(r.text) && bases.any { b -> b !== r && annotates(r, b) } }
 }
 
-private fun isKanaOnly(text: String) = text.any(::isKanaChar) && text.none { isKanjiChar(it) || it.isLetterOrDigit() && !isKanaChar(it) }
+/** Kana with stray punctuation; 一 counts as kana because a small ー in a reading is often read as 一. */
+internal fun isKanaOnly(text: String) =
+    text.any(::isKanaChar) && text.none { it != '一' && (isKanjiChar(it) || it.isLetterOrDigit() && !isKanaChar(it)) }
 
 private fun thickness(l: OcrLine) = if (l.vertical) l.box.width else l.box.height
 

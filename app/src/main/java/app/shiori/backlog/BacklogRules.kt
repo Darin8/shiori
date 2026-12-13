@@ -7,8 +7,12 @@ import app.shiori.layout.isKanjiChar
 /** What to do with a pass's text against the entries already kept. */
 enum class Verdict { SKIP, ADD, UPDATE_NEWEST, SAME_AS_NEWEST }
 
-/** The pass's OCR lines, each trimmed, joined with newlines in the order given; blank lines are dropped. */
-fun entryText(lines: List<String>): String = lines.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+/**
+ * The pass's OCR lines, each trimmed, joined with newlines in the order given; blank lines and lines that aren't mostly
+ * Japanese (a logo, the status bar's clock and battery) are dropped.
+ */
+fun entryText(lines: List<String>): String =
+    lines.map { it.trim() }.filter { it.isNotEmpty() && isJapaneseLine(textKey(it)) }.joinToString("\n")
 
 /** The text with all whitespace removed: what two passes are compared on. */
 fun textKey(text: String): String = text.filterNot { it.isWhitespace() }

@@ -20,6 +20,11 @@ class OwnReadingsTest {
         assertEquals(listOf(game), dropOwnReadings(listOf(own, game), listOf(mark)))
     }
 
+    @Test fun `a reading read with stray punctuation is dropped`() {
+        val own = line("じっけん、", Box(305f, 472f, 375f, 494f))
+        assertEquals(emptyList<Any>(), dropOwnReadings(listOf(own), listOf(mark)))
+    }
+
     @Test fun `kanji text in the band is kept`() {
         val l = line("実験", Box(305f, 472f, 375f, 494f))
         assertEquals(listOf(l), dropOwnReadings(listOf(l), listOf(mark)))

@@ -70,6 +70,8 @@ class BacklogTest {
         writeScreenshot = { _, f -> f.writeText("jpg"); shots += f.name },
         io = StandardTestDispatcher(testScheduler),
         now = { 1_000_000 + currentTime },
+        // The tests' spans start where a line's voice may start; the app keeps more sound before that for hand cuts.
+        spanLeadMs = 500,
     )
 
     private fun Backlog.offer(text: String) = add(frame, listOf(text))

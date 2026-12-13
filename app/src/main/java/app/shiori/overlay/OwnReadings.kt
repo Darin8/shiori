@@ -1,6 +1,6 @@
 package app.shiori.overlay
 
-import app.shiori.layout.isKanaChar
+import app.shiori.layout.isKanaOnly
 import app.shiori.ocr.Box
 import app.shiori.ocr.OcrLine
 
@@ -22,7 +22,7 @@ fun dropOwnReadings(lines: List<OcrLine>, drawn: List<RubyMark>): List<OcrLine> 
     if (drawn.isEmpty()) return lines
     val bands = drawn.map { it to readingBand(it) }
     return lines.filterNot { line ->
-        line.text.isNotEmpty() && line.text.all { isKanaChar(it) } && bands.any { (m, band) ->
+        isKanaOnly(line.text) && bands.any { (m, band) ->
             if (m.vertical) line.box.centerX in band.left..band.right && line.box.bottom >= band.top && line.box.top <= band.bottom
             else line.box.centerY in band.top..band.bottom && line.box.right >= band.left && line.box.left <= band.right
         }

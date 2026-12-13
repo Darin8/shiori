@@ -95,4 +95,9 @@ class RubyFilterTest {
         assertEquals(2, dropRuby(listOf(line("OKよ", 100f, 84f, 160f, 100f), body)).size)
         assertEquals(2, dropRuby(listOf(line("「」", 100f, 84f, 160f, 100f), body)).size)
     }
+
+    @Test fun aReadingWithALongVowelReadAsIchiIsStillDropped() {
+        val ruby = line("りかい一でき", 100f, 84f, 160f, 100f)
+        assertEquals(listOf(body), dropRuby(listOf(ruby, body)))
+    }
 }

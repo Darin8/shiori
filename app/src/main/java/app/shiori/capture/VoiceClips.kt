@@ -26,7 +26,15 @@ class VoiceClips(private val detector: SpeechDetector) {
     internal fun cutLine(pcm: ShortArray, sampleRate: Int, onset: LineOnset): IntRange? {
         if (isSilent(pcm, sampleRate)) return null
         val segments = segments(pcm, sampleRate) ?: return loudestInOnsetSpan(pcm, sampleRate, onset)
-        return pickLineClip(segments, pcm.size, sampleRate, onset)
+        return pickLineClip(segments, pcm.size, sampleRate, onset).also { picked ->
+            fun ms(s: Int) = s * 1000L / sampleRate
+            Log.i(
+                LOG_TAG,
+                "game audio: line clip span=${ms(pcm.size)}ms onset=${ms(onset.from)}..${ms(onset.to)} " +
+                    "cut=${onset.cutOff?.let(::ms)} speech=${segments.joinToString { "${ms(it.first)}-${ms(it.last + 1)}" }} " +
+                    "picked=${picked?.let { "${ms(it.first)}-${ms(it.last + 1)}" }}",
+            )
+        }
     }
 
     private fun segments(pcm: ShortArray, sampleRate: Int): List<IntRange>? {

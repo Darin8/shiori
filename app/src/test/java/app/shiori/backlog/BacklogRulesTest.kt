@@ -119,4 +119,11 @@ class BacklogRulesTest {
         assertEquals(Verdict.UPDATE_NEWEST, judge(whole, listOf(part)))
         assertEquals(Verdict.SKIP, judge(part, listOf(whole)))
     }
+
+    // From Project Zohar: the logo and the status bar were read together with the subtitle.
+    @Test fun `lines of a pass that aren't mostly Japanese are left out of the text`() {
+        assertEquals("おはようKOSMOS\n調子はどう", entryText(listOf("1os", "VECIOR", "おはようKOSMOS", "調子はどう")))
+        assertEquals("もしかしたら", entryText(listOf("5944605%", "424AM!笠国", "もしかしたら")))
+        assertEquals("でもねKOSMOS", entryText(listOf("でもねKOSMOS")))
+    }
 }

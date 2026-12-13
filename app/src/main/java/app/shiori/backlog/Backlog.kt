@@ -49,6 +49,7 @@ class Backlog(
     private val writeScreenshot: (Bitmap, File) -> Unit = ::writeJpeg,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = System::currentTimeMillis,
+    private val spanLeadMs: Long = SPAN_LEAD_MS,
 ) {
     private sealed interface Command {
         class Add(val frame: Bitmap, val text: String, val position: Long?) : Command
@@ -296,7 +297,7 @@ class Backlog(
     /** Encodes the voice of [window] in the background; the entry gets the clip when done. */
     private fun cutClip(source: PcmSource, window: AudioWindows.Closed) {
         val end = minOf(source.position, window.detect + source.msToSamples(MAX_SPAN_MS))
-        val from = (window.before - source.msToSamples(LEAD_MS)).coerceAtLeast(0)
+        val from = (window.before - source.msToSamples(spanLeadMs)).coerceAtLeast(0)
         val pcm = source.extract(from, end) ?: return
         // extract() clips to what is still held, so the span starts where its length says.
         val start = end - pcm.size
@@ -374,6 +375,8 @@ class Backlog(
         const val MAX_ENTRIES = 100
         /** A line's voice may start this long before the pass that preceded its detection: the voice often starts first. */
         private const val LEAD_MS = 500L
+        /** The kept sound starts this long before the pass before the line, so a hand cut can start before the automatic one. */
+        private const val SPAN_LEAD_MS = 2_000L
         /** ... and this long after the pass that detected it. */
         private const val TRAIL_MS = 500L
         /** A clip is cut this long after the pass before the next line appeared. */
