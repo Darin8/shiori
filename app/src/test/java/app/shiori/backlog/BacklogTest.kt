@@ -284,4 +284,20 @@ class BacklogTest {
         advanceTimeBy(20_000); runCurrent()
         assertTrue(encoded.isEmpty())
     }
+
+    @Test fun `misreads of one line stay one line, show the most read text and share one clip`() = runTest {
+        val src = FakeSource().also { source = it }
+        val b = backlog()
+        src.position = 2000; b.offer("では水OS一M0Sとの主容分難作業に入ります"); runCurrent()
+        src.position = 2500; b.offer("では水OS一M0Sとの主客分離作業に入ります"); runCurrent()
+        src.position = 3000; b.offer("では尾0S一MのSとの主客分離作業に入ります"); runCurrent()
+        src.position = 3500; b.offer("では水OS一M0Sとの主客分離作業に入ります"); runCurrent()
+        assertEquals(listOf("では水OS一M0Sとの主客分離作業に入ります"), b.texts())
+        src.position = 6000; b.offer("了解しました、始めます"); runCurrent()
+        src.position = 9500
+        advanceTimeBy(4000); runCurrent()
+        // One clip: onset from the first read (detected at 2000, span from 1500), cut off where the next line could appear (3500).
+        val e = encoded.single()
+        assertEquals(LineOnset(from = 0, to = 1000, cutOff = 2000), e.onset)
+    }
 }

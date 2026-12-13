@@ -57,6 +57,9 @@ class Backlog(
 
     private val index = File(dir, INDEX)
     private val windows = AudioWindows()
+    /** How often each reading of the newest entry ([readingsOf]) was seen; it shows the most common one. Queue only. */
+    private val readings = HashMap<String, Int>()
+    private var readingsOf: Long? = null
     @Volatile private var timeout: Job? = null
     private var lastId = 0L
 
@@ -152,11 +155,20 @@ class Backlog(
         val kept = _entries.value
         when (judge(textKey(text), kept.map { textKey(it.text) })) {
             Verdict.SKIP -> position?.let(windows::pass)
+            Verdict.SAME_AS_NEWEST -> {
+                position?.let(windows::pass)
+                val newest = kept.first()
+                if (readingsOf != newest.id) startReadings(newest.id, newest.text)
+                readings[text] = (readings[text] ?: 0) + 1
+                val shown = mostRead(readings, newest.text)
+                if (shown != newest.text) publish(listOf(newest.copy(text = shown, updatedAt = now())) + kept.drop(1))
+            }
             Verdict.UPDATE_NEWEST -> {
                 position?.let(windows::pass)
                 val newest = kept.first()
                 dir.mkdirs()
                 writeScreenshot(frame, shotFile(newest.id))
+                startReadings(newest.id, text)
                 publish(listOf(newest.copy(text = text, updatedAt = now())) + kept.drop(1))
             }
             Verdict.ADD -> {
@@ -165,6 +177,7 @@ class Backlog(
                 dir.mkdirs()
                 writeScreenshot(frame, shotFile(id))
                 lastId = id
+                startReadings(id, text)
                 timeout?.cancel()
                 val previous = position?.let { windows.appear(id, it) }
                 if (position == null) windows.drop()
@@ -190,7 +203,15 @@ class Backlog(
         publish(kept.map { if (it.id == id) it.copy(hasAudio = true) else it })
     }
 
+    private fun startReadings(id: Long, text: String) {
+        readings.clear()
+        readings[text] = 1
+        readingsOf = id
+    }
+
     private fun handleClear() {
+        readings.clear()
+        readingsOf = null
         timeout?.cancel()
         windows.drop()
         val old = _entries.value
