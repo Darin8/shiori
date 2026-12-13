@@ -12,6 +12,25 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Image
+import kotlinx.coroutines.delay
+import app.shiori.book.openTranslator
+import app.shiori.book.copyToClipboard
+import app.shiori.book.TranslatorLaunch
+import app.shiori.book.NO_TRANSLATOR_MESSAGE
+import app.shiori.backlog.wordRanges
+import app.shiori.backlog.togglePick
+import app.shiori.backlog.pickedText
+import app.shiori.backlog.Pick
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material3.BottomAppBar
+import androidx.activity.compose.BackHandler
 import app.shiori.backlog.waveformPeaks
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
@@ -118,8 +137,13 @@ fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
     var tappedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var tappedIndex by rememberSaveable { mutableIntStateOf(-1) }
     var fullScreenId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var picks by rememberSaveable(stateSaver = PicksSaver) { mutableStateOf(emptyList<Pick>()) }
+    var copied by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var results by remember { mutableStateOf<List<LookupResult>>(emptyList()) }
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val tapped = entries.firstOrNull { it.id == tappedId }
     val fullScreen = entries.firstOrNull { it.id == fullScreenId }
     DisposableEffect(host) { onDispose { host.player.stop() } }
@@ -145,7 +169,28 @@ fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
         snackbar.showSnackbar(noMatchMessage(hasDictionary))
     }
 
+    BackHandler(enabled = picks.isNotEmpty()) { picks = emptyList() }
+    LaunchedEffect(copied) {
+        if (!copied) return@LaunchedEffect
+        delay(COPIED_SHOWN_MS)
+        copied = false
+    }
+
     Scaffold(
+        bottomBar = {
+            if (picks.isNotEmpty()) {
+                PickBar(
+                    count = picks.size, copied = copied,
+                    onTranslate = {
+                        if (openTranslator(context, pickedText(picks, entries)) == TranslatorLaunch.NoTranslator) {
+                            scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(NO_TRANSLATOR_MESSAGE) }
+                        }
+                    },
+                    onCopy = { copyToClipboard(context, pickedText(picks, entries)); copied = true },
+                    onClose = { picks = emptyList() },
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 title = { Text("Backlog", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -178,7 +223,18 @@ fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
                     BacklogList(
                         host, entries, margin,
                         tappedId = tapped?.id, tappedIndex = tappedIndex, matched = results.firstOrNull()?.matched?.length ?: 0,
-                        onTap = { entry, at -> tappedId = entry.id; tappedIndex = at },
+                        picks = picks,
+                        onTap = { entry, at ->
+                            if (picks.isNotEmpty()) picks = togglePick(picks, entry, at)
+                            else { tappedId = entry.id; tappedIndex = at }
+                        },
+                        onHold = { entry, at ->
+                            if (picks.none { it.entryId == entry.id && it.start <= at && at < it.end }) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                tappedIndex = -1
+                                picks = togglePick(picks, entry, at)
+                            }
+                        },
                         onOpenScreenshot = { fullScreenId = it.id },
                     )
                 }
@@ -195,7 +251,7 @@ fun BacklogScreen(host: BacklogHost, onBack: () -> Unit) {
             title = { Text("Clear the backlog?") },
             text = { Text("Deletes all ${entries.size} lines and their screenshots.") },
             confirmButton = {
-                TextButton(onClick = { confirmClear = false; host.clear() }, modifier = Modifier.focusRing(CircleShape)) { Text("Clear") }
+                TextButton(onClick = { confirmClear = false; picks = emptyList(); host.clear() }, modifier = Modifier.focusRing(CircleShape)) { Text("Clear") }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClear = false }, modifier = Modifier.focusRing(CircleShape)) { Text("Cancel") }
@@ -223,7 +279,9 @@ private fun BacklogList(
     tappedId: Long?,
     tappedIndex: Int,
     matched: Int,
+    picks: List<Pick>,
     onTap: (BacklogEntry, Int) -> Unit,
+    onHold: (BacklogEntry, Int) -> Unit,
     onOpenScreenshot: (BacklogEntry) -> Unit,
 ) {
     // One voice plays at a time; the list knows which, so only that card shows its progress.
@@ -232,7 +290,7 @@ private fun BacklogList(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "hint") {
             Text(
-                "Tap a word to look it up.",
+                "Tap a word to look it up. Long-press a sentence to pick sentences to translate.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -243,7 +301,8 @@ private fun BacklogList(
                 highlightStart = if (own) tappedIndex else -1, highlightLength = if (own) matched else 0,
                 playing = playingId == entry.id,
                 onPlayingChange = { on -> playingId = if (on) entry.id else playingId.takeIf { it != entry.id } },
-                onTap = { onTap(entry, it) }, onOpenScreenshot = { onOpenScreenshot(entry) },
+                picked = picks.filter { it.entryId == entry.id },
+                onTap = { onTap(entry, it) }, onHold = { onHold(entry, it) }, onOpenScreenshot = { onOpenScreenshot(entry) },
             )
         }
     }
@@ -265,14 +324,32 @@ private fun BacklogCard(
     highlightLength: Int,
     playing: Boolean,
     onPlayingChange: (Boolean) -> Unit,
+    picked: List<Pick>,
     onTap: (Int) -> Unit,
+    onHold: (Int) -> Unit,
     onOpenScreenshot: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var adjusting by rememberSaveable(entry.id) { mutableStateOf(false) }
+    val currentOnTap by rememberUpdatedState(onTap)
+    val currentOnHold by rememberUpdatedState(onHold)
     val highlight = MaterialTheme.colorScheme.primaryContainer
-    val text = remember(entry.text, highlightStart, highlightLength, highlight) { highlighted(entry.text, highlightStart, highlightLength, highlight) }
+    val pickColor = MaterialTheme.colorScheme.secondaryContainer
+    val text = remember(entry.text, highlightStart, highlightLength, highlight, picked, pickColor) {
+        highlighted(entry.text, picked.map { it.start until it.end }, pickColor, highlightStart, highlightLength, highlight)
+    }
+    val words by produceState(emptyList<IntRange>(), entry.text) {
+        value = try {
+            withContext(Dispatchers.IO) {
+                wordRanges(entry.text) { i -> host.lookup(entry.text, i).firstOrNull()?.matched?.length ?: 0 }
+            }
+        } catch (e: SQLiteException) {
+            Log.e(LOG_TAG, "finding the words of a backlog line failed", e)
+            emptyList()
+        }
+    }
+    val underline = MaterialTheme.colorScheme.outline
     val maxImageHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.4f).toDp() }
     val image by produceState<ImageBitmap?>(null, entry.id, entry.updatedAt) {
         value = host.screenshot(entry, SCREENSHOT_WIDTH_PX)?.asImageBitmap()
@@ -327,12 +404,15 @@ private fun BacklogCard(
                         text,
                         style = MaterialTheme.typography.titleMedium,
                         onTextLayout = { layout = it },
-                        modifier = Modifier.pointerInput(entry.text) {
-                            detectTapGestures { pos ->
-                                val at = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
-                                if (at in entry.text.indices) onTap(at)
-                            }
-                        },
+                        modifier = Modifier
+                            .drawBehind { layout?.let { drawWordUnderlines(it, words, underline) } }
+                            .pointerInput(entry.text) {
+                                fun indexAt(pos: Offset) = layout?.getOffsetForPosition(pos)?.takeIf { it in entry.text.indices }
+                                detectTapGestures(
+                                    onLongPress = { pos -> indexAt(pos)?.let(currentOnHold) },
+                                    onTap = { pos -> indexAt(pos)?.let(currentOnTap) },
+                                )
+                            },
                     )
                     if (entry.hasAudio || entry.hasSpan) {
                         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -413,16 +493,67 @@ private fun ScreenshotImage(shown: ImageBitmap?, modifier: Modifier, scale: Cont
     }
 }
 
-private fun highlighted(text: String, start: Int, length: Int, color: Color): AnnotatedString = buildAnnotatedString {
-    if (start !in text.indices || length <= 0) {
-        append(text)
-        return@buildAnnotatedString
-    }
-    val end = (start + length).coerceAtMost(text.length)
-    append(text.substring(0, start))
-    withStyle(SpanStyle(background = color)) { append(text.substring(start, end)) }
-    append(text.substring(end))
+/** [text] with the [picks] on a [pickColor] background and the looked-up word ([start], [length]) on [color]. */
+private fun highlighted(
+    text: String, picks: List<IntRange>, pickColor: Color, start: Int, length: Int, color: Color,
+): AnnotatedString = buildAnnotatedString {
+    append(text)
+    for (p in picks) if (p.first in text.indices) addStyle(SpanStyle(background = pickColor), p.first, minOf(text.length, p.last + 1))
+    if (start in text.indices && length > 0) addStyle(SpanStyle(background = color), start, minOf(text.length, start + length))
 }
+
+/** A dotted line under each of [words], broken where a word wraps and inset so neighbouring words stay apart: they can be tapped. */
+private fun DrawScope.drawWordUnderlines(layout: TextLayoutResult, words: List<IntRange>, color: Color) {
+    val inset = 1.5.dp.toPx()
+    val effect = PathEffect.dashPathEffect(floatArrayOf(1.dp.toPx(), 3.dp.toPx()))
+    val stroke = 1.5.dp.toPx()
+    for (w in words) {
+        if (w.last >= layout.layoutInput.text.length) continue
+        for (line in layout.getLineForOffset(w.first)..layout.getLineForOffset(w.last)) {
+            val from = maxOf(w.first, layout.getLineStart(line))
+            val to = minOf(w.last, layout.getLineEnd(line, visibleEnd = true) - 1)
+            if (to < from) continue
+            val left = layout.getBoundingBox(from).left + inset
+            val right = layout.getBoundingBox(to).right - inset
+            if (right <= left) continue
+            val y = layout.getLineBaseline(line) + 3.dp.toPx()
+            drawLine(color, Offset(left, y), Offset(right, y), stroke, StrokeCap.Round, pathEffect = effect)
+        }
+    }
+}
+
+/** The bar shown while sentences are picked: how many, Translate (the phone's translator), Copy, and stop picking. */
+@Composable
+private fun PickBar(count: Int, copied: Boolean, onTranslate: () -> Unit, onCopy: () -> Unit, onClose: () -> Unit) {
+    BottomAppBar {
+        Text(
+            when { copied -> "Copied"; count == 1 -> "1 sentence"; else -> "$count sentences" },
+            style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp).weight(1f),
+        )
+        TextButton(onClick = onTranslate, modifier = Modifier.focusRing(CircleShape)) {
+            Icon(painterResource(R.drawable.ic_translate), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Translate")
+        }
+        TextButton(onClick = onCopy, modifier = Modifier.focusRing(CircleShape)) {
+            Icon(painterResource(R.drawable.ic_content_copy), contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Copy")
+        }
+        IconButton(onClick = onClose, modifier = Modifier.focusRing(CircleShape)) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = "Stop picking")
+        }
+    }
+}
+
+/** Picks survive rotation as flat (entry id, start, end) triples. */
+private val PicksSaver = listSaver<List<Pick>, Long>(
+    save = { ps -> ps.flatMap { listOf(it.entryId, it.start.toLong(), it.end.toLong()) } },
+    restore = { xs -> xs.chunked(3) { Pick(it[0], it[1].toInt(), it[2].toInt()) } },
+)
+
+/** How long the bar says "Copied" before showing the count again. */
+private const val COPIED_SHOWN_MS = 1_200L
 
 /** The app's entry popup in a bottom sheet, with Add to Anki using the entry's sentence, screenshot and voice. */
 @OptIn(ExperimentalMaterial3Api::class)
