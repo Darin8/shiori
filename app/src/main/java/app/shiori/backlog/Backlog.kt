@@ -236,7 +236,7 @@ class Backlog(
     }
 
     companion object {
-        const val MAX_ENTRIES = 50
+        const val MAX_ENTRIES = 100
         /** A clip never runs longer than this. */
         const val WINDOW_MS = 12_000L
         /** A clip starts this long before its line appeared: the voice often starts first. */

@@ -104,16 +104,16 @@ class BacklogTest {
         assertEquals(listOf("二番です", "一番です"), b.texts())
     }
 
-    @Test fun `only the newest fifty are kept and the files of the rest are deleted`() = runTest {
+    @Test fun `only the newest hundred are kept and the files of the rest are deleted`() = runTest {
         val b = backlog()
-        repeat(55) { b.offer("行${it}です"); advanceTimeBy(1) }
+        repeat(105) { b.offer("行${it}です"); advanceTimeBy(1) }
         runCurrent()
-        assertEquals(50, b.entries.value.size)
-        assertEquals("行54です", b.entries.value.first().text)
+        assertEquals(100, b.entries.value.size)
+        assertEquals("行104です", b.entries.value.first().text)
         assertEquals("行5です", b.entries.value.last().text)
         val kept = b.entries.value.map { "${it.id}.jpg" }.toSet()
         assertEquals(kept + "index.json", files())
-        assertEquals(50, backlog().also { runCurrent() }.entries.value.size)
+        assertEquals(100, backlog().also { runCurrent() }.entries.value.size)
     }
 
     @Test fun `clear deletes every line and file`() = runTest {
