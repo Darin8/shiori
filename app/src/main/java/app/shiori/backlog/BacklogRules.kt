@@ -1,5 +1,8 @@
 package app.shiori.backlog
 
+import app.shiori.layout.isKanaChar
+import app.shiori.layout.isKanjiChar
+
 
 /** What to do with a pass's text against the entries already kept. */
 enum class Verdict { SKIP, ADD, UPDATE_NEWEST, SAME_AS_NEWEST }
@@ -17,7 +20,17 @@ const val RECENT_COMPARED = 5
 const val MIN_KEY_LENGTH = 2
 
 /**
- * Decides on [key] against the keys of the kept entries, newest first.
+ * Below this share of kana and kanji a read is not a line of Japanese dialogue: an emulator menu, a status bar
+ * ("5046115% 3:19AM 金"), an English title screen. Names in Latin letters (KOS-MOS) stay well above it.
+ */
+private const val MIN_JAPANESE_SHARE = 0.3f
+
+/** Whether [key] is mostly Japanese text, as dialogue is. */
+fun isJapaneseLine(key: String): Boolean =
+    key.isNotEmpty() && key.count { isKanaChar(it) || isKanjiChar(it) } >= key.length * MIN_JAPANESE_SHARE
+
+/**
+ * Decides on [key] against the keys of the kept entries, newest first. Text that isn't mostly Japanese is skipped.
  * - the newest is its start (typewriter text still appearing): replace the newest;
  * - it is the start of the newest (text fading out): skip;
  * - the newest read again, exactly or with OCR noise ([sameLine]): one more reading of the newest;
@@ -25,7 +38,7 @@ const val MIN_KEY_LENGTH = 2
  * - otherwise a new entry.
  */
 fun judge(key: String, recentKeys: List<String>): Verdict {
-    if (key.length < MIN_KEY_LENGTH) return Verdict.SKIP
+    if (key.length < MIN_KEY_LENGTH || !isJapaneseLine(key)) return Verdict.SKIP
     val newest = recentKeys.firstOrNull() ?: return Verdict.ADD
     return when {
         key == newest -> Verdict.SAME_AS_NEWEST

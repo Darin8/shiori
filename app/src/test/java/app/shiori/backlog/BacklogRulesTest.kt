@@ -43,13 +43,13 @@ class BacklogRulesTest {
     }
 
     @Test fun `a text equal to one of the five newest is skipped`() {
-        assertEquals(Verdict.SKIP, judge("cc", listOf("ee", "dd", "cc", "bb", "aa")))
+        assertEquals(Verdict.SKIP, judge("さし", listOf("なに", "たち", "さし", "かき", "あい")))
     }
 
     @Test fun `a text only found beyond the five newest is added`() {
-        val recent = listOf("ee", "dd", "cc", "bb", "aa", "ff")
-        assertEquals(Verdict.SKIP, judge("aa", recent))
-        assertEquals(Verdict.ADD, judge("ff", recent))
+        val recent = listOf("なに", "たち", "さし", "かき", "あい", "はひ")
+        assertEquals(Verdict.SKIP, judge("あい", recent))
+        assertEquals(Verdict.ADD, judge("はひ", recent))
     }
 
     @Test fun `an unrelated text is added`() {
@@ -102,5 +102,13 @@ class BacklogRulesTest {
         assertEquals(2, editDistance("主容分難", "主客分離"))
         assertEquals(0, containedDistance("良好よ", "OKI良好よ"))
         assertEquals(1, containedDistance("良好よ", "OKB好よ"))
+    }
+
+    // Reads from the Nova that weren't dialogue, and dialogue with Latin names that must stay.
+    @Test fun `emulator menus and status bars are skipped, dialogue with Latin names is kept`() {
+        for (t in listOf("5046115%\n319AM!金民", "CaptureGSDump(bugreport\nOnefameofGPUcommand", "RetroAchievements\nStaion2\nPlvSation2"))
+            assertEquals(t, Verdict.SKIP, judge(key(t), emptyList()))
+        for (t in listOf("略布KOSーMOSです", "開発名称KPーX", "00\nおはようKOS.MOS\n調子はどう", "OK良好よ", "はい"))
+            assertEquals(t, Verdict.ADD, judge(key(t), emptyList()))
     }
 }
