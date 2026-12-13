@@ -6,6 +6,7 @@ import app.shiori.audio.ClipPlayer
 import app.shiori.audio.WordAudio
 import app.shiori.backlog.BacklogEntry
 import app.shiori.backlog.ClipSpan
+import app.shiori.capture.DecodedPcm
 import app.shiori.dict.LookupResult
 import app.shiori.overlay.AddState
 import kotlinx.coroutines.flow.StateFlow
@@ -17,6 +18,8 @@ class BacklogHost(
     /** The entry's screenshot scaled to at most the given width in px. */
     val screenshot: suspend (BacklogEntry, Int) -> Bitmap?,
     val audioBytes: suspend (BacklogEntry) -> ByteArray?,
+    /** The entry's voice clip decoded, for its waveform; null when it has none or it can't be read. */
+    val loadClip: suspend (BacklogEntry) -> DecodedPcm?,
     /** The kept sound around the line with the given id, for adjusting its clip; null when it can't be read. */
     val loadSpan: suspend (Long) -> ClipSpan?,
     /** Makes the given sample range of the line's span its voice clip; false when that failed. */

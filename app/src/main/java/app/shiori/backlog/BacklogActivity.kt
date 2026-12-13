@@ -40,6 +40,7 @@ class BacklogActivity : ComponentActivity() {
             clear = backlog::clear,
             screenshot = backlog::screenshot,
             audioBytes = backlog::audioBytes,
+            loadClip = backlog::loadClip,
             loadSpan = backlog::loadSpan,
             saveClip = backlog::saveClip,
             lookup = { text, index -> container.lookup.at(text, index) },

@@ -12,6 +12,15 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.Image
+import app.shiori.backlog.waveformPeaks
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -93,6 +102,8 @@ import kotlinx.coroutines.withContext
 
 private const val SCREENSHOT_WIDTH_PX = 1000
 private const val FULL_WIDTH_PX = 1920
+/** Bars in a card's waveform. */
+private const val WAVE_BARS = 48
 
 internal fun noMatchMessage(hasDictionary: Boolean): String =
     if (hasDictionary) "No dictionary entry for this word." else "No dictionaries installed. Add one in Settings › Dictionaries."
@@ -215,6 +226,9 @@ private fun BacklogList(
     onTap: (BacklogEntry, Int) -> Unit,
     onOpenScreenshot: (BacklogEntry) -> Unit,
 ) {
+    // One voice plays at a time; the list knows which, so only that card shows its progress.
+    var playingId by remember { mutableStateOf<Long?>(null) }
+    DisposableEffect(host) { onDispose { host.player.stop() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = margin, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "hint") {
             Text(
@@ -227,18 +241,30 @@ private fun BacklogList(
             BacklogCard(
                 host, entry,
                 highlightStart = if (own) tappedIndex else -1, highlightLength = if (own) matched else 0,
+                playing = playingId == entry.id,
+                onPlayingChange = { on -> playingId = if (on) entry.id else playingId.takeIf { it != entry.id } },
                 onTap = { onTap(entry, it) }, onOpenScreenshot = { onOpenScreenshot(entry) },
             )
         }
     }
 }
 
+/** A clip's loudness as bars and its length, for the card's waveform. */
+private class ClipWave(val peaks: FloatArray, val durationMs: Long)
+
+/**
+ * One line: the screenshot fills the left column (its own aspect ratio, at most 40% of the window high); the sentence
+ * sits on the right with the voice clip under it, a play button, the clip's waveform filling as it plays (tapping it
+ * plays too) and the button to adjust the cut.
+ */
 @Composable
 private fun BacklogCard(
     host: BacklogHost,
     entry: BacklogEntry,
     highlightStart: Int,
     highlightLength: Int,
+    playing: Boolean,
+    onPlayingChange: (Boolean) -> Unit,
     onTap: (Int) -> Unit,
     onOpenScreenshot: () -> Unit,
 ) {
@@ -248,48 +274,115 @@ private fun BacklogCard(
     val highlight = MaterialTheme.colorScheme.primaryContainer
     val text = remember(entry.text, highlightStart, highlightLength, highlight) { highlighted(entry.text, highlightStart, highlightLength, highlight) }
     val maxImageHeight = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.4f).toDp() }
+    val image by produceState<ImageBitmap?>(null, entry.id, entry.updatedAt) {
+        value = host.screenshot(entry, SCREENSHOT_WIDTH_PX)?.asImageBitmap()
+    }
+    val wave by produceState<ClipWave?>(null, entry.id, entry.hasAudio, entry.clipFromMs, entry.clipToMs) {
+        value = host.loadClip(entry)?.let { d ->
+            withContext(Dispatchers.Default) { ClipWave(waveformPeaks(d.pcm, WAVE_BARS), d.pcm.size * 1000L / d.sampleRate) }
+        }
+    }
+    val progress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing, wave) {
+        val length = wave?.durationMs ?: 0L
+        if (!playing || length <= 0L) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) {
+            val elapsedMs = (withFrameNanos { it } - start) / 1_000_000L
+            if (elapsedMs >= length) break
+            progress.floatValue = elapsedMs.toFloat() / length
+        }
+        progress.floatValue = 0f
+        onPlayingChange(false)
+    }
+    fun togglePlay() {
+        if (playing) {
+            host.player.stop()
+            progress.floatValue = 0f
+            onPlayingChange(false)
+        } else {
+            scope.launch {
+                val bytes = host.audioBytes(entry) ?: return@launch
+                progress.floatValue = 0f
+                if (host.player.play(bytes)) onPlayingChange(true)
+            }
+        }
+    }
     if (adjusting) ClipSheet(host, entry) { adjusting = false }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val gap = 12.dp
-            val leftWidth = (maxWidth - gap) * (if (maxWidth < 360.dp) 0.4f else 0.5f)
-            val imageWidth = minOf(leftWidth, maxImageHeight * (16f / 9f))
+            val aspect = image?.let { it.width.toFloat() / it.height } ?: (16f / 9f)
+            val leftWidth = minOf((maxWidth - gap) * (if (maxWidth < 360.dp) 0.4f else 0.5f), maxImageHeight * aspect)
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Column(Modifier.width(leftWidth), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Screenshot(
-                        host, entry, SCREENSHOT_WIDTH_PX,
-                        Modifier.width(imageWidth).aspectRatio(16f / 9f).clip(MaterialTheme.shapes.small)
-                            .focusRing(MaterialTheme.shapes.small)
-                            .clickable(onClickLabel = "View full screen", onClick = onOpenScreenshot),
-                        ContentScale.Fit,
+                ScreenshotImage(
+                    image,
+                    Modifier.width(leftWidth).aspectRatio(aspect).clip(MaterialTheme.shapes.small)
+                        .focusRing(MaterialTheme.shapes.small)
+                        .clickable(onClickLabel = "View full screen", onClick = onOpenScreenshot),
+                    ContentScale.Fit,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text,
+                        style = MaterialTheme.typography.titleMedium,
+                        onTextLayout = { layout = it },
+                        modifier = Modifier.pointerInput(entry.text) {
+                            detectTapGestures { pos ->
+                                val at = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
+                                if (at in entry.text.indices) onTap(at)
+                            }
+                        },
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (entry.hasAudio) {
-                            IconButton(
-                                onClick = { scope.launch { host.audioBytes(entry)?.let { host.player.play(it) } } },
-                                modifier = Modifier.focusRing(CircleShape),
-                            ) { Icon(painterResource(R.drawable.ic_volume_up), contentDescription = "Play voice") }
-                        }
-                        if (entry.hasSpan) {
-                            IconButton(
-                                onClick = { host.player.stop(); adjusting = true },
-                                modifier = Modifier.focusRing(CircleShape),
-                            ) { Icon(painterResource(R.drawable.ic_content_cut), contentDescription = "Adjust voice clip") }
+                    if (entry.hasAudio || entry.hasSpan) {
+                        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (entry.hasAudio) {
+                                IconButton(onClick = ::togglePlay, modifier = Modifier.focusRing(CircleShape)) {
+                                    Icon(
+                                        painterResource(if (playing) R.drawable.ic_stop else R.drawable.ic_volume_up),
+                                        contentDescription = if (playing) "Stop voice" else "Play voice",
+                                    )
+                                }
+                                ClipWaveform(
+                                    wave?.peaks, if (playing) progress.floatValue else 0f,
+                                    Modifier.weight(1f).height(32.dp).pointerInput(entry.id) { detectTapGestures { togglePlay() } },
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                            if (entry.hasSpan) {
+                                IconButton(
+                                    onClick = {
+                                        if (playing) togglePlay()
+                                        adjusting = true
+                                    },
+                                    modifier = Modifier.focusRing(CircleShape),
+                                ) { Icon(painterResource(R.drawable.ic_content_cut), contentDescription = "Adjust voice clip") }
+                            }
                         }
                     }
                 }
-                Text(
-                    text,
-                    style = MaterialTheme.typography.titleMedium,
-                    onTextLayout = { layout = it },
-                    modifier = Modifier.weight(1f).pointerInput(entry.text) {
-                        detectTapGestures { pos ->
-                            val at = layout?.getOffsetForPosition(pos) ?: return@detectTapGestures
-                            if (at in entry.text.indices) onTap(at)
-                        }
-                    },
-                )
             }
+        }
+    }
+}
+
+/** Bars of [peaks] (none yet: an empty track), the first [progress] share in the primary colour. Decorative: the play button carries the meaning. */
+@Composable
+private fun ClipWaveform(peaks: FloatArray?, progress: Float, modifier: Modifier) {
+    val played = MaterialTheme.colorScheme.primary
+    val rest = MaterialTheme.colorScheme.outline
+    Canvas(modifier) {
+        val bars = peaks ?: return@Canvas
+        if (bars.isEmpty()) return@Canvas
+        val step = size.width / bars.size
+        val barWidth = (step * 0.6f).coerceAtLeast(1f)
+        val mid = size.height / 2f
+        bars.forEachIndexed { i, peak ->
+            val h = (peak.coerceIn(0f, 1f) * size.height).coerceAtLeast(2.dp.toPx())
+            val x = i * step + (step - barWidth) / 2f
+            val color = if ((i + 0.5f) / bars.size <= progress) played else rest
+            drawRoundRect(color, Offset(x, mid - h / 2f), Size(barWidth, h), CornerRadius(barWidth / 2f))
         }
     }
 }
@@ -308,7 +401,11 @@ private fun Screenshot(host: BacklogHost, entry: BacklogEntry, maxWidth: Int, mo
     val image by produceState<ImageBitmap?>(null, entry.id, entry.updatedAt) {
         value = host.screenshot(entry, maxWidth)?.asImageBitmap()
     }
-    val shown = image
+    ScreenshotImage(image, modifier, scale)
+}
+
+@Composable
+private fun ScreenshotImage(shown: ImageBitmap?, modifier: Modifier, scale: ContentScale) {
     if (shown != null) {
         Image(shown, contentDescription = "Screenshot of the game", modifier = modifier, contentScale = scale)
     } else {

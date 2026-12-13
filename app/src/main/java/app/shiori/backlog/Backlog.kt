@@ -136,6 +136,11 @@ class Backlog(
         }
     }
 
+    /** The voice clip of [entry], decoded for drawing; null when it has none or it can't be read. */
+    suspend fun loadClip(entry: BacklogEntry): DecodedPcm? = withContext(io) {
+        if (entry.hasAudio) decode(audioFile(entry.id)) else null
+    }
+
     /** The kept sound around the line [id], decoded; null when it has none or it can't be read. */
     suspend fun loadSpan(id: Long): ClipSpan? = withContext(io) {
         val entry = _entries.value.firstOrNull { it.id == id && it.hasSpan } ?: return@withContext null
