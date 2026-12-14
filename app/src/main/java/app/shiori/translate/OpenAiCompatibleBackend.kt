@@ -25,7 +25,7 @@ class OpenAiCompatibleBackend(
     private val apiKey: String? = null,
     private val timeoutMs: Int = 60_000,
 ) : LlmBackend {
-    private val endpoint = baseUrl.trimEnd('/').let { if (it.endsWith("/v1")) it else "$it/v1" } + "/chat/completions"
+    private val endpoint = chatEndpoint(baseUrl)
     private val json = Json { ignoreUnknownKeys = true }
 
     override val isLoaded: Boolean get() = model.isNotBlank()
@@ -76,4 +76,14 @@ class OpenAiCompatibleBackend(
             conn.disconnect()
         }
     }
+}
+
+/**
+ * The chat completions URL for a server address. A bare host (`http://pc:11434`) gets the usual `/v1`; an address
+ * with a path is used as given, since some servers put the API elsewhere (Gemini: `…/v1beta/openai`).
+ */
+internal fun chatEndpoint(baseUrl: String): String {
+    val base = baseUrl.trim().trimEnd('/')
+    val path = base.substringAfter("://", base).substringAfter('/', "")
+    return (if (path.isEmpty()) "$base/v1" else base) + "/chat/completions"
 }
