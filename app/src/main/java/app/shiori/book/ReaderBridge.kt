@@ -28,6 +28,8 @@ internal interface ReaderBridgeHost {
     /** main */
     fun haptic()
     fun translateWith(text: String)
+    /** Opens the grammar sheet on [text]; [before] is the book text before it. */
+    fun explainGrammar(text: String, before: String)
     fun copyText(text: String)
     fun close()
 }
@@ -70,6 +72,8 @@ internal class ReaderBridge(
     @JavascriptInterface fun haptic() { onMain { host.haptic() } }
 
     @JavascriptInterface fun translateWith(text: String) { onMain { host.translateWith(text) } }
+
+    @JavascriptInterface fun explainGrammar(text: String, before: String) { onMain { host.explainGrammar(text, before) } }
 
     @JavascriptInterface fun copyText(text: String) { onMain { host.copyText(text) } }
 

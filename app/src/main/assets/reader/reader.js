@@ -970,6 +970,10 @@
   const button = (id, fn) => $(id).addEventListener('click', (e) => { e.stopPropagation(); fn(); });
   button('back', () => bridge.close());
   button('pick-translate', () => call('translateWith', pickedText()));
+  button('pick-grammar', () => {
+    const first = pick.items[0];
+    if (first) call('explainGrammar', pickedText(), textBefore(first.range.startContainer, first.range.startOffset));
+  });
   button('pick-copy', () => {
     call('copyText', pickedText());
     $('pick-count').textContent = 'Copied';

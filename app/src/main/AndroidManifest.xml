@@ -44,6 +44,10 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".grammar.GrammarActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Shiori.Lookup" />
+        <activity
             android:name=".dict.SelectionLookupActivity"
             android:exported="true"
             android:theme="@style/Theme.Shiori.Lookup"

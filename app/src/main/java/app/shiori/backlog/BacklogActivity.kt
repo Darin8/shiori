@@ -54,13 +54,7 @@ class BacklogActivity : ComponentActivity() {
             known = container.knownWords,
             player = player,
             explainGrammar = container.grammar::explain,
-            openTranslationSettings = {
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .putExtra(MainActivity.EXTRA_SETTINGS_PAGE, SettingsPage.Translation.name)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                )
-            },
+            openTranslationSettings = { startActivity(MainActivity.settingsIntent(this, SettingsPage.Translation)) },
         )
         setContent { SumiTheme { BacklogScreen(host, onBack = ::finish) } }
     }

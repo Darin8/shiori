@@ -417,8 +417,14 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
         /** Set by the session notification: open on Play. */
         const val EXTRA_OPEN_PLAY = "open_play"
-        /** A [SettingsPage] name: open Settings on that page (the lookup over other apps, the Backlog's grammar sheet). */
+        /** A [SettingsPage] name: open Settings on that page. */
         const val EXTRA_SETTINGS_PAGE = "settings_page"
+
+        /** Opens Settings on [page], bringing the main screen back if it is open. */
+        fun settingsIntent(context: Context, page: SettingsPage): Intent =
+            Intent(context, MainActivity::class.java)
+                .putExtra(EXTRA_SETTINGS_PAGE, page.name)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
 }
 

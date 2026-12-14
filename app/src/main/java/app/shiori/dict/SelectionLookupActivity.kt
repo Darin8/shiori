@@ -59,9 +59,7 @@ class SelectionLookupActivity : ComponentActivity() {
 
     private fun openDictionarySettings() {
         startActivity(
-            Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_SETTINGS_PAGE, SettingsPage.Dictionaries.name)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            MainActivity.settingsIntent(this, SettingsPage.Dictionaries).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         finish()
     }

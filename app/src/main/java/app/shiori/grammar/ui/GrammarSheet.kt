@@ -1,4 +1,4 @@
-package app.shiori.backlog.ui
+package app.shiori.grammar.ui
 
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
@@ -71,18 +71,25 @@ import kotlinx.coroutines.launch
 private class PointTint(val container: Color, val content: Color)
 
 /**
- * The grammar breakdown of a Backlog line: the sentence with each point's words tinted stays at the top, and the
+ * The grammar breakdown of a line from the Backlog or the reader: the sentence with each point's words tinted stays at the top, and the
  * translation and a card per point scroll under it. Tapping a card or its words in the sentence selects that point in
- * both, so the words and their explanation are on screen together.
+ * both, so the words and their explanation are on screen together. [before] is the text before the line, sent as
+ * context; [explain] asks the explainer ([fresh] for a new answer) and [openSettings] opens the translation settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun GrammarSheet(host: BacklogHost, sentence: String, before: String?, onDismiss: () -> Unit) {
+fun GrammarSheet(
+    sentence: String,
+    before: String?,
+    explain: suspend (sentence: String, before: String?, fresh: Boolean) -> GrammarResult,
+    openSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     var request by remember { mutableIntStateOf(0) }
     var fresh by remember { mutableStateOf(false) }
     val result by produceState<GrammarResult?>(null, sentence, request) {
         value = null
-        value = host.explainGrammar(sentence, before, fresh)
+        value = explain(sentence, before, fresh)
     }
     var selected by rememberSaveable(sentence) { mutableIntStateOf(-1) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
@@ -124,7 +131,7 @@ internal fun GrammarSheet(host: BacklogHost, sentence: String, before: String?, 
                     item(key = "loading") { Loading() }
                     items(3) { PlaceholderCard() }
                 }
-                GrammarResult.NoServer -> item(key = "noServer") { NoServer(host.openTranslationSettings) }
+                GrammarResult.NoServer -> item(key = "noServer") { NoServer(openSettings) }
                 is GrammarResult.Failed -> item(key = "failed") {
                     Failed(r.message) { fresh = false; request++ }
                 }

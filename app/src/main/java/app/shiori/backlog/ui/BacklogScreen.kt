@@ -1,5 +1,6 @@
 package app.shiori.backlog.ui
 
+import app.shiori.grammar.ui.GrammarSheet
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.AssistChip
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -391,7 +392,7 @@ private fun BacklogCard(
         }
     }
     if (adjusting) ClipSheet(host, entry) { adjusting = false }
-    if (explaining) GrammarSheet(host, entry.text, before) { explaining = false }
+    if (explaining) GrammarSheet(entry.text, before, host.explainGrammar, host.openTranslationSettings) { explaining = false }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val gap = 12.dp

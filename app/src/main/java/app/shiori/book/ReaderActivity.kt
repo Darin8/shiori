@@ -18,6 +18,7 @@ import android.webkit.WebView
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import app.shiori.grammar.GrammarActivity
 import app.shiori.LOG_TAG
 import app.shiori.anki.AnkiAddFlow
 import app.shiori.container
@@ -268,6 +269,9 @@ class ReaderActivity : Activity() {
         override fun onBackStateChanged() = updateBackCallback()
         override fun haptic() { web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
         override fun translateWith(text: String) = this@ReaderActivity.translateWith(text)
+        override fun explainGrammar(text: String, before: String) {
+            if (text.isNotBlank()) GrammarActivity.open(this@ReaderActivity, text, before.ifBlank { null })
+        }
         override fun copyText(text: String) = copyToClipboard(this@ReaderActivity, text)
         override fun close() = finish()
     }

@@ -38,6 +38,7 @@ async function open(browser, size) {
       haptic: () => window.calls.push(['haptic']),
       picking: (on) => window.calls.push(['picking', on]),
       translateWith: (t) => window.calls.push(['translateWith', t]),
+      explainGrammar: (t, b) => window.calls.push(['explainGrammar', t, b]),
       copyText: (t) => window.calls.push(['copyText', t]),
     };
   });
@@ -307,12 +308,12 @@ async function chromeTests(browser, label, size) {
     const pb = await p.evaluate(() => {
       const bar = document.getElementById('pickbar'), cs = getComputedStyle(bar), r = bar.getBoundingClientRect();
       const kids = Array.from(bar.children).map((e) => e.id + ':' + Math.round(e.getBoundingClientRect().width));
-      return { radius: cs.borderTopLeftRadius, bg: cs.backgroundColor, shadow: cs.boxShadow, labels: ['pick-translate', 'pick-copy'].map((i) => document.getElementById(i).textContent.trim()),
-        icons: ['pick-translate', 'pick-copy', 'pick-close'].map((i) => document.querySelectorAll('#' + i + ' svg').length), close: document.getElementById('pick-close').getAttribute('aria-label'),
+      return { radius: cs.borderTopLeftRadius, bg: cs.backgroundColor, shadow: cs.boxShadow, labels: ['pick-translate', 'pick-grammar', 'pick-copy'].map((i) => document.getElementById(i).getAttribute('aria-label')),
+        icons: ['pick-translate', 'pick-grammar', 'pick-copy', 'pick-close'].map((i) => document.querySelectorAll('#' + i + ' svg').length), close: document.getElementById('pick-close').getAttribute('aria-label'),
         right: r.right <= innerWidth && r.left >= 0, h: r.height, kids, count: document.getElementById('pick-count').textContent };
     });
-    check(`${t} (${theme}): pick bar is a pill toolbar with Translate and Copy text buttons and a Close icon`, pb.radius === '9999px' && pb.bg === (theme === 'dark' ? 'rgb(34, 38, 47)' : 'rgb(230, 232, 238)') &&
-      /rgba\(0, 0, 0, 0\.3\)/.test(pb.shadow) && pb.labels.join() === 'Translate,Copy' && pb.icons.join() === '1,1,1' && pb.close === 'Stop picking' && pb.right && pb.count === '1 sentence', JSON.stringify(pb));
+    check(`${t} (${theme}): pick bar is a pill toolbar with Translate, Grammar and Copy buttons and a Close icon, inside the window`, pb.radius === '9999px' && pb.bg === (theme === 'dark' ? 'rgb(34, 38, 47)' : 'rgb(230, 232, 238)') &&
+      /rgba\(0, 0, 0, 0\.3\)/.test(pb.shadow) && pb.labels.join() === 'Translate,Explain grammar,Copy' && pb.icons.join() === '1,1,1,1' && pb.close === 'Stop picking' && pb.right && pb.count === '1 sentence', JSON.stringify(pb));
     await p.screenshot({ path: `${shots}/chrome-${label}-${theme}-pickbar.png` });
     await p.close();
   }
@@ -670,6 +671,10 @@ async function autoStopTests(browser, label, size) {
     await clickBtn('pick-translate');
     const tr = await lastCall(page, 'translateWith');
     check(`${label}: Translate hands the picked text to the app, and pick mode stays on`, tr && tr[1] === text2 && (await pickState()).shown, JSON.stringify(tr));
+    await clickBtn('pick-grammar');
+    const gr = await lastCall(page, 'explainGrammar');
+    check(`${label}: Grammar hands the picked text and the book text before it to the app, and pick mode stays on`,
+      gr && gr[1] === text2 && typeof gr[2] === 'string' && (await pickState()).shown, JSON.stringify(gr));
     await clickBtn('pick-copy');
     const cp = await lastCall(page, 'copyText');
     const copied = (await pickState()).label;

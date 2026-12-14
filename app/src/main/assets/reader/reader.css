@@ -83,6 +83,11 @@ body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); padding: 4px 4px 4px 20px; font-family: var(--chrome-stack); color: var(--on-surface);
   bottom: calc(max(4px, env(safe-area-inset-bottom)) + 26px); }
 #pick-count { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); min-width: 76px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Three labelled actions don't fit a phone held upright: Copy, the most familiar icon, drops its label first, then the
+   others on the narrowest screens. Each keeps its name as aria-label. */
+@media (max-width: 480px) { #pick-copy span { display: none; } #pick-copy { padding: 0 10px; } #pickbar { gap: 0; padding-left: 16px; }
+  #pick-count { min-width: 0; flex: none; margin-right: 4px; } #pickbar .text-btn { padding: 0 12px 0 8px; } }
+@media (max-width: 400px) { #pickbar .text-btn span { display: none; } #pickbar .text-btn { padding: 0 10px; } }
 
 /* Controls. One reset, then icon buttons, text buttons, segmented buttons and the switch. */
 button { font: inherit; color: inherit; background: none; border: 0; margin: 0; padding: 0; border-radius: 0; cursor: pointer;
