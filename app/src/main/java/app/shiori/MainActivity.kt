@@ -170,9 +170,9 @@ class MainActivity : ComponentActivity() {
 
     /** Asking for screen capture, or tapping the session notification, opens Play. */
     private fun handleIntent(intent: Intent) {
-        if (intent.getBooleanExtra(EXTRA_OPEN_DICTIONARIES, false)) {
-            intent.removeExtra(EXTRA_OPEN_DICTIONARIES)
-            requestedSettingsPage = SettingsPage.Dictionaries
+        intent.getStringExtra(EXTRA_SETTINGS_PAGE)?.let { name ->
+            intent.removeExtra(EXTRA_SETTINGS_PAGE)
+            requestedSettingsPage = SettingsPage.entries.firstOrNull { it.name == name }
             select(Dest.Settings)
         }
         if (intent.getBooleanExtra(EXTRA_REQUEST_CONSENT, false) || intent.getBooleanExtra(EXTRA_OPEN_PLAY, false)) {
@@ -417,8 +417,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_REQUEST_CONSENT = "request_consent"
         /** Set by the session notification: open on Play. */
         const val EXTRA_OPEN_PLAY = "open_play"
-        /** Set by the lookup over other apps: open Settings › Dictionaries. */
-        const val EXTRA_OPEN_DICTIONARIES = "open_dictionaries"
+        /** A [SettingsPage] name: open Settings on that page (the lookup over other apps, the Backlog's grammar sheet). */
+        const val EXTRA_SETTINGS_PAGE = "settings_page"
     }
 }
 

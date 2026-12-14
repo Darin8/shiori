@@ -1,5 +1,8 @@
 package app.shiori.backlog.ui
 
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.AssistChip
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.compose.foundation.layout.Row
@@ -54,7 +57,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -294,10 +296,10 @@ private fun BacklogList(
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        items(entries, key = { it.id }) { entry ->
+        itemsIndexed(entries, key = { _, e -> e.id }) { i, entry ->
             val own = entry.id == tappedId
             BacklogCard(
-                host, entry,
+                host, entry, before = entries.getOrNull(i + 1)?.text,
                 highlightStart = if (own) tappedIndex else -1, highlightLength = if (own) matched else 0,
                 playing = playingId == entry.id,
                 onPlayingChange = { on -> playingId = if (on) entry.id else playingId.takeIf { it != entry.id } },
@@ -314,12 +316,14 @@ private class ClipWave(val peaks: FloatArray, val durationMs: Long)
 /**
  * One line: the screenshot fills the left column (its own aspect ratio, at most 40% of the window high); the sentence
  * sits on the right with the voice clip under it, a play button, the clip's waveform filling as it plays (tapping it
- * plays too) and the button to adjust the cut.
+ * plays too) and the button to adjust the cut, then the button for the line's grammar. [before] is the line the game
+ * showed before this one.
  */
 @Composable
 private fun BacklogCard(
     host: BacklogHost,
     entry: BacklogEntry,
+    before: String?,
     highlightStart: Int,
     highlightLength: Int,
     playing: Boolean,
@@ -332,6 +336,7 @@ private fun BacklogCard(
     val scope = rememberCoroutineScope()
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var adjusting by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var explaining by rememberSaveable(entry.id) { mutableStateOf(false) }
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnHold by rememberUpdatedState(onHold)
     val highlight = MaterialTheme.colorScheme.primaryContainer
@@ -386,6 +391,7 @@ private fun BacklogCard(
         }
     }
     if (adjusting) ClipSheet(host, entry) { adjusting = false }
+    if (explaining) GrammarSheet(host, entry.text, before) { explaining = false }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(12.dp)) {
             val gap = 12.dp
@@ -441,6 +447,14 @@ private fun BacklogCard(
                             }
                         }
                     }
+                    AssistChip(
+                        onClick = { explaining = true },
+                        label = { Text("Explain grammar") },
+                        leadingIcon = {
+                            Icon(painterResource(R.drawable.ic_auto_awesome), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+                        },
+                        modifier = Modifier.padding(top = 4.dp).focusRing(MaterialTheme.shapes.small),
+                    )
                 }
             }
         }

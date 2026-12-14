@@ -12,7 +12,9 @@ import app.shiori.anki.AnkiAddFlow
 import app.shiori.audio.MediaClipPlayer
 import app.shiori.backlog.ui.BacklogHost
 import app.shiori.backlog.ui.BacklogScreen
+import app.shiori.MainActivity
 import app.shiori.container
+import app.shiori.settings.SettingsPage
 import app.shiori.prefs.AppPrefs
 import app.shiori.ui.SumiTheme
 import java.io.File
@@ -51,6 +53,14 @@ class BacklogActivity : ComponentActivity() {
             audio = container.wordAudio,
             known = container.knownWords,
             player = player,
+            explainGrammar = container.grammar::explain,
+            openTranslationSettings = {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_SETTINGS_PAGE, SettingsPage.Translation.name)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            },
         )
         setContent { SumiTheme { BacklogScreen(host, onBack = ::finish) } }
     }

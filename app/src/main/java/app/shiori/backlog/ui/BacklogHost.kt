@@ -8,6 +8,7 @@ import app.shiori.backlog.BacklogEntry
 import app.shiori.backlog.ClipSpan
 import app.shiori.capture.DecodedPcm
 import app.shiori.dict.LookupResult
+import app.shiori.grammar.GrammarResult
 import app.shiori.overlay.AddState
 import kotlinx.coroutines.flow.StateFlow
 
@@ -36,4 +37,7 @@ class BacklogHost(
     val audio: WordAudio,
     val known: KnownWords,
     val player: ClipPlayer,
+    /** The grammar breakdown of a line, with the line before it as context; [fresh] asks again instead of reusing the kept one. */
+    val explainGrammar: suspend (sentence: String, before: String?, fresh: Boolean) -> GrammarResult,
+    val openTranslationSettings: () -> Unit,
 )

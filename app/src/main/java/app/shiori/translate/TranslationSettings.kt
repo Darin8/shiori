@@ -16,19 +16,14 @@ data class TranslationSettings(
 ) {
     val serverConfigured: Boolean get() = serverUrl.isNotBlank() && serverModel.isNotBlank()
 
+    /** The chat server the user set up, or null when there is none. */
+    fun chatBackend(timeoutMs: Int = 60_000): LlmBackend? =
+        if (serverConfigured) OpenAiCompatibleBackend(serverUrl, serverModel, serverApiKey.ifBlank { null }, timeoutMs) else null
+
     /** The engines to use: the server when it is set up, otherwise none. */
-    fun engines(): List<Translator> = buildList {
-        if (serverConfigured) {
-            add(
-                LlmTranslator(
-                    id = "server",
-                    displayName = serverModel,
-                    backend = OpenAiCompatibleBackend(serverUrl, serverModel, serverApiKey.ifBlank { null }),
-                    languages = TranslationPrompt.supportedLanguages,
-                ),
-            )
-        }
-    }
+    fun engines(): List<Translator> = listOfNotNull(
+        chatBackend()?.let { LlmTranslator(id = "server", displayName = serverModel, backend = it, languages = TranslationPrompt.supportedLanguages) },
+    )
 
     fun save(prefs: SharedPreferences) {
         prefs.edit()

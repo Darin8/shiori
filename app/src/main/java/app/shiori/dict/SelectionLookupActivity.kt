@@ -11,6 +11,7 @@ import app.shiori.container
 import app.shiori.dict.ui.DictionaryHost
 import app.shiori.dict.ui.SelectionLookup
 import app.shiori.layout.Sentences
+import app.shiori.settings.SettingsPage
 import app.shiori.ui.SumiTheme
 
 /**
@@ -59,7 +60,7 @@ class SelectionLookupActivity : ComponentActivity() {
     private fun openDictionarySettings() {
         startActivity(
             Intent(this, MainActivity::class.java)
-                .putExtra(MainActivity.EXTRA_OPEN_DICTIONARIES, true)
+                .putExtra(MainActivity.EXTRA_SETTINGS_PAGE, SettingsPage.Dictionaries.name)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
         finish()

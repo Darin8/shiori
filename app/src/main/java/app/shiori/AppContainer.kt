@@ -29,6 +29,9 @@ import app.shiori.ocr.defaultOcrEngine
 import app.shiori.overlay.FuriganaReadings
 import app.shiori.prefs.AppPrefs
 import app.shiori.translate.TranslationController
+import app.shiori.translate.TranslationPrompt
+import app.shiori.grammar.GrammarExplainer
+import app.shiori.grammar.GrammarServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,6 +81,13 @@ class AppContainer(private val app: Application) {
         )
     }
     val translation by lazy { TranslationController(prefs, scope) }
+    val grammar by lazy {
+        GrammarExplainer(File(app.filesDir, "grammar"), server = {
+            val s = translation.settings
+            // A breakdown is several times longer than a translation, and thinking models reason first.
+            s.chatBackend(timeoutMs = 120_000)?.let { GrammarServer(it, s.serverModel, TranslationPrompt.languageName(s.targetLanguage)) }
+        })
+    }
 }
 
 /** The container of the app this context belongs to. Read it once at a component's edge, not inside logic. */
