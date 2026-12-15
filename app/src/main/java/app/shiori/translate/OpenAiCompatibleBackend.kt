@@ -79,11 +79,13 @@ class OpenAiCompatibleBackend(
 }
 
 /**
- * The chat completions URL for a server address. A bare host (`http://pc:11434`) gets the usual `/v1`; an address
- * with a path is used as given, since some servers put the API elsewhere (Gemini: `…/v1beta/openai`).
+ * The chat completions URL for a server address. An address whose path names an API version (`…/v1`, Gemini's
+ * `…/v1beta/openai`) is used as given; any other gets the usual `/v1` (`http://pc:11434`, OpenRouter's `…/api`).
  */
 internal fun chatEndpoint(baseUrl: String): String {
     val base = baseUrl.trim().trimEnd('/')
     val path = base.substringAfter("://", base).substringAfter('/', "")
-    return (if (path.isEmpty()) "$base/v1" else base) + "/chat/completions"
+    return (if (apiVersion.containsMatchIn(path)) base else "$base/v1") + "/chat/completions"
 }
+
+private val apiVersion = Regex("(^|/)v\\d")

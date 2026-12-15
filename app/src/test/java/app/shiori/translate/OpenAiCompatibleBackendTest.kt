@@ -54,6 +54,7 @@ class OpenAiCompatibleBackendTest {
     @Test fun `a bare host gets v1, an address with a path is used as given`() {
         assertEquals("http://pc:11434/v1/chat/completions", chatEndpoint("http://pc:11434"))
         assertEquals("http://pc:1234/v1/chat/completions", chatEndpoint("http://pc:1234/v1/"))
+        assertEquals("https://openrouter.ai/api/v1/chat/completions", chatEndpoint("https://openrouter.ai/api"))
         assertEquals(
             "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
             chatEndpoint("https://generativelanguage.googleapis.com/v1beta/openai/"),

@@ -428,8 +428,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Live reads only inside regions, so it cannot start without one. */
-
 /**
  * The Translate lines row's summary: whether the server (the only engine inside Shiori) is set up, and whether the
  * popup shows a translation.

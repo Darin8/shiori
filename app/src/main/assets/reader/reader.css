@@ -85,7 +85,7 @@ body.horizontal #content .ttu-book-body-wrapper > *:has(ruby):has(rt) { padding-
 #pick-count { font-size: 14px; line-height: 20px; color: var(--on-surface-variant); min-width: 76px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* Three labelled actions don't fit a phone held upright: Copy, the most familiar icon, drops its label first, then the
    others on the narrowest screens. Each keeps its name as aria-label. */
-@media (max-width: 480px) { #pick-copy span { display: none; } #pick-copy { padding: 0 10px; } #pickbar { gap: 0; padding-left: 16px; }
+@media (max-width: 480px) { #pick-copy span { display: none; } #pickbar #pick-copy { padding: 0 10px; } #pickbar { gap: 0; padding-left: 16px; }
   #pick-count { min-width: 0; flex: none; margin-right: 4px; } #pickbar .text-btn { padding: 0 12px 0 8px; } }
 @media (max-width: 400px) { #pickbar .text-btn span { display: none; } #pickbar .text-btn { padding: 0 10px; } }
 
