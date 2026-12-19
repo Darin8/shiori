@@ -237,7 +237,7 @@ fun wordFieldIndex(fieldNames: List<String>, chosen: String): Int? {
     return if (usual >= 0) usual else 0
 }
 
-private val HTML_TAG = Regex("<[^>]*>")
+internal val HTML_TAG = Regex("<[^>]*>")
 private val FURIGANA = Regex("\\[[^\\]]*]")
 
 /** A note's word field as plain text: no HTML, no `漢字[かんじ]` readings, no whitespace. */

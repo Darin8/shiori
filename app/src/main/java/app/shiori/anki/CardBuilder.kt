@@ -20,6 +20,8 @@ data class CardInput(
     val sentenceAudio: File? = null,
     /** The `[sound:…]` tag of [sentenceAudio] once AnkiDroid has stored it. */
     val sentenceAudioTag: String = "",
+    /** The [KANJI_INFO_FIELD] value, see [kanjiInfoHtml]; empty when the note type has no such field. */
+    val kanjiInfo: String = "",
 )
 
 /**
@@ -28,7 +30,7 @@ data class CardInput(
  * PrimaryDefinition {jpmn-primary-definition}, Sentence {cloze-prefix}<b>{cloze-body}</b>{cloze-suffix},
  * WordReadingHiragana {jpmn-word-reading-hiragana}, FrequenciesStylized {jpmn-frequencies}, FrequencySort
  * {jpmn-frequency-sort}, PASilence a literal, WordAudio {audio}, SentenceAudio the game's voice line (no Yomitan equivalent), PAPositions {pitch-accent-positions}, (jp-mining-note has no field for
- * {pitch-accent-categories}). Names missing from the note type are ignored; every name in [fieldNames] is present in the result.
+ * {pitch-accent-categories}). KanjiInfo is [CardInput.kanjiInfo] (no Yomitan equivalent). Names missing from the note type are ignored; every name in [fieldNames] is present in the result.
  *
  * Sentence HTML-escapes the cloze parts (Yomitan inserts raw text) because OCR text can contain a stray '<'.
  */
@@ -60,6 +62,7 @@ fun buildFields(input: CardInput, fieldNames: List<String>): Map<String, String>
         "SecondaryDefinition" to "",
         "ExtraDefinitions" to "",
         "UtilityDictionaries" to JpmnTemplates.definitionList(input.result.senses, setOf(DictType.Utility)),
+        KANJI_INFO_FIELD to input.kanjiInfo,
     )
     return fieldNames.associateWith { values[it] ?: "" }
 }

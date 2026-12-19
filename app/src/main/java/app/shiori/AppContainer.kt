@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import app.shiori.anki.AnkiExporter
+import app.shiori.anki.KANJI_FACTS_ASSET
+import app.shiori.anki.KanjiFacts
 import app.shiori.anki.KnownWords
 import app.shiori.anki.KnownWordsFile
 import app.shiori.anki.PrefsKnownWordsSettings
@@ -62,7 +64,7 @@ class AppContainer(private val app: Application) {
 
     val ocr by lazy { defaultOcrEngine(app) }
     val wordAudio by lazy { WordAudio(prefs, app.contentResolver, MediaClipPlayer()) }
-    val exporter by lazy { AnkiExporter(app, wordAudio) }
+    val exporter by lazy { AnkiExporter(app, wordAudio, KanjiFacts { app.assets.open(KANJI_FACTS_ASSET) }) }
     val knownWords by lazy {
         KnownWords(KnownWordsFile(File(app.filesDir, "known_words.txt")), exporter, PrefsKnownWordsSettings(prefs), scope)
     }

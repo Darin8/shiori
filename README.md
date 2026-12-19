@@ -96,6 +96,7 @@ Download the latest APK from [Releases](https://github.com/Darin8/shiori/release
 - Install AnkiDroid and allow access from **Settings › Anki**.
 - Cards use the JP Mining Note type and go to the Default deck. Definitions match what Yomitan with jp-mining-note produces: one item per meaning for dictionaries like JMdict.
 - The button reads **In Anki** when the word already has a card, so you don't add it twice.
+- If your note type has a **KanjiInfo** field, each card gets a breakdown of the word's kanji: meanings, on and kun readings, radical and parts, and a numbered stroke-order diagram. If you also have a Heisig-style kanji deck (fields `kanji`, `keyword`, `myStory`, `heisigStory`, `koohiiStory1`, `koohiiStory2`, as in the NihongoShark RTK deck), its keyword and story are added too: your own story first, else Heisig's, with the Koohii story after it when Heisig's is short. Show the field in a collapsible section on the back of the card.
 
 <p align="center"><img src="docs/images/card.png" width="60%" alt="Anki card"></p>
 
